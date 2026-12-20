@@ -8,10 +8,13 @@ ARG RUST_VERSION=1.95.0
 # qt6-multimedia: the attachment previewer plays audio and video; without it Main, AppShell and
 # ComposeFlow do not load. dbus: each QML test runs on a private session bus (tools/hb.py).
 # qt6-webengine: Arch ships Qt PDF (the attachment previewer) in it.
-# xorg-server-xvfb and mesa: the QML tests draw with OpenGL in software.
+# xorg-server-xvfb and mesa: the QML tests draw with OpenGL in software; xkeyboard-config: Qt reads
+# the keyboard map from it (without it, Ctrl Alt Enter was not that key). The fonts are the dev
+# machines': mail pages fall back to Liberation (Arial, Times New Roman) and Noto.
 RUN pacman -Syu --noconfirm --needed base-devel git clang lld rustup sccache cargo-nextest python \
       qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia qt6-wayland qt6-webengine \
-      xorg-server-xvfb xorg-xauth mesa ttf-dejavu sqlite dbus \
+      xorg-server-xvfb xorg-xauth xkeyboard-config mesa sqlite dbus \
+      ttf-dejavu ttf-liberation noto-fonts \
   && pacman -Scc --noconfirm
 # The runner starts the container with its own HOME: rustup's home and version must not depend on it.
 ENV RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=$RUST_VERSION CARGO_HOME=/cache/cargo

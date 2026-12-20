@@ -53,8 +53,10 @@ QML tests take two marks in their first lines:
   gate runs in rootless Podman (`crun`, no cgroups of its own, so the service's cap holds for it).
 - **Speed tests.** A QML test of speed is `// nightly`; a Rust test of speed is named
   `…_within_N_ms` or `…_under_N_ms`, and GitHub's runner (`--no-qt`) leaves it out: a debug build there is too slow.
-- **Known gap.** GitHub's runner also leaves out `a_segfault_leaves_its_stack`: on its Ubuntu the
-  crash handler wrote no report in 2 runs of 4. It passes on Arch, where the gate runs it.
+- **Known gap.** GitHub's runner also leaves out the native crash tests (`hyperbox-crash::native`):
+  on its Ubuntu the unwinder in the signal handlers (libgcc's `_Unwind_Backtrace`, which is not
+  safe in a signal handler) wrote no report, or crashed the process. They pass on Arch, where the
+  gate runs them. This is a bug in the crash reporter to fix, not in the tests.
 - **The image** is `packaging/ci/Dockerfile` (Arch Linux, Qt, Rust 1.95.0, nextest, sccache). The
   runner builds it once for each version of the file (about 80 s). The volume `hyperbox-ci-cache`
   keeps the cargo registry, sccache and `target/` warm between runs; each image has its own
