@@ -1,7 +1,7 @@
-# Checks and the merge queue
+# Checks and CI
 
 Every change passes the same checks before it reaches `main`, on a developer's machine and in CI.
-`main` moves only through the merge queue, so it always passes them.
+A pull request merges only when CI's `ci-ok` passes, and every push to `main` runs everything.
 
 ## The checks: `tools/ci.py`
 
@@ -46,19 +46,21 @@ QML tests take two marks in their first lines:
 
 | Event | Runner | What |
 | --- | --- | --- |
-| pull request (forks too) | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
-| merge queue | ours (`hyperbox-ci`) | the gate on the change merged onto the `main` it lands on; the QML tests that use what changed |
+| pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
+| pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
 | push to `main`, and each night | ours | the whole gate (`--full`): every QML test; a red run shows a break at once |
 
-The queue runs only the QML tests that use what changed (owner, 2026-12-20): on the shared
-runner, a few of the 339 hit timing races in every full run, a different few each time, and the
-queue would block most changes on them. `main` and the nightly run still run all of them. Fix the
-races, then the queue can run every QML test again.
+`ci-ok` is the one required check: a pull request merges only when it passes. There is no merge
+queue (GitHub has one only for repositories of an organization; the owner chose plain CI,
+2026-12-20), so two pull requests that pass alone can still break `main` together: the run on
+`main` shows it at once, and the next pull request fixes it.
 
-`ci-ok` is the one check the merge queue requires.
+A pull request runs only the QML tests that use what changed (owner, 2026-12-20): on the shared
+runner, a few of the 339 hit timing races in every full run, a different few each time, and they
+would block most changes. `main` and the nightly run still run all of them.
 
-- **Fork code never runs on our machines.** A pull request runs on GitHub's runner only. Our
-  runner runs only what a maintainer put in the merge queue.
+- **Fork code never runs on our machines.** A pull request from a fork runs on GitHub's runner
+  only. Our runner runs only branches of this repo, which only its maintainers can push.
 - **Our runner** is `agent-env` (Hetzner, 12 vCPU, 22 GB), which also runs Plane and Penpot. The
   runner service has a systemd cap (`MemoryMax=15G`, `CPUQuota=1000%`, in
   `/etc/systemd/system/actions.runner.daedlock-hyperbox.agent-env.service.d/limits.conf`). The
@@ -80,6 +82,6 @@ races, then the queue can run every QML test again.
 
 ## Merging
 
-Push the branch, open the pull request, and merge it with `gh pr merge --auto --merge`. The pull
-request joins the merge queue once its checks pass, and the queue merges it when the gate passes
-on top of `main`. Nobody waits for it: a failed gate leaves the pull request open, with the log.
+Push the branch, open the pull request, and merge it with `gh pr merge --auto --merge`: GitHub
+merges it when `ci-ok` passes. Nobody waits for it; a failed gate leaves the pull request open,
+with the log. A red run on `main` is everyone's first task.
