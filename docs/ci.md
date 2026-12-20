@@ -51,6 +51,8 @@ QML tests take two marks in their first lines:
   runner service has a systemd cap (`MemoryMax=15G`, `CPUQuota=1000%`, in
   `/etc/systemd/system/actions.runner.daedlock-hyperbox.agent-env.service.d/limits.conf`). The
   gate runs in rootless Podman (`crun`, no cgroups of its own, so the service's cap holds for it).
+- **Speed tests.** A QML test of speed is `// nightly`; a Rust test of speed is named
+  `…_within_N_ms`, and GitHub's runner (`--no-qt`) leaves it out: a debug build there is too slow.
 - **The image** is `packaging/ci/Dockerfile` (Arch Linux, Qt, Rust 1.95.0, nextest, sccache). The
   runner builds it once for each version of the file (about 80 s). The volume `hyperbox-ci-cache`
   keeps the cargo registry, sccache and `target/` warm between runs.

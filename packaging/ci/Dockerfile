@@ -16,8 +16,10 @@ RUN pacman -Syu --noconfirm --needed base-devel git clang mold rustup sccache ca
 # The runner starts the container with its own HOME: rustup's home and version must not depend on it.
 ENV RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=$RUST_VERSION CARGO_HOME=/cache/cargo
 RUN rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt
+# No debug info: tests do not need it, and the C++ of Qt with it took over 15 GB at 10 jobs.
 ENV PATH=/cache/cargo/bin:/opt/rustup/toolchains/$RUST_VERSION-x86_64-unknown-linux-gnu/bin:$PATH \
-    RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=40G \
+    RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=20G \
     CARGO_TARGET_DIR=/cache/target CARGO_INCREMENTAL=0 \
+    CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 \
     RUSTFLAGS="-C link-arg=-fuse-ld=mold" QMAKE=qmake6
 WORKDIR /src

@@ -80,9 +80,10 @@ jobs:
         run: |
           # Rootless Podman: the container runs as the runner's user, inside the runner service,
           # whose limits (15 GB, 10 CPUs) keep it from the memory of the other services there.
+          # 6 jobs: each C++ compile of Qt's headers takes over 1 GB.
           # The volume keeps the cargo registry, sccache and target/ warm between runs.
           podman run --rm --init -v "$PWD:/src" -v hyperbox-ci-cache:/cache \
-            -e CARGO_TERM_COLOR -e HYPERBOX_QML_JOBS=6 -e CARGO_BUILD_JOBS=10 \
+            -e CARGO_TERM_COLOR -e HYPERBOX_QML_JOBS=6 -e CARGO_BUILD_JOBS=6 \
             "$IMAGE" bash -c "git config --global --add safe.directory /src \
               && python3 tools/ci.py ${BASE:+--base $BASE} $FULL"
 
