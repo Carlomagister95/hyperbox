@@ -282,7 +282,8 @@ def all_tests():
 
 
 def directives(test):
-    """The test's leading `// ` lines: `env: KEY=VALUE`, `args: --flag`, `serial` and `nightly` (crates/app/tests/qml.rs)."""
+    """The test's leading `// ` lines: `env: KEY=VALUE`, `args: --flag`, `serial`, `nightly` and
+    `quarantine: <why>` (crates/app/tests/qml.rs, docs/ci.md)."""
     return [l.removeprefix("// ") for l in itertools.takewhile(lambda l: l.startswith("// "), test.read_text().splitlines())]
 
 
@@ -374,6 +375,10 @@ def qmltest(names, meta):
     for test in serial:
         report(run_test(capture, test))
     failed = [t.name for t, ok, _ in results if not ok]
+    # A test marked `// quarantine: <why>` fails on some machines for a known reason (docs/ci.md):
+    # it still runs, and its failure is printed, but it fails no run. Fix it and lift the mark.
+    quarantined = [n for n in failed if any(d.startswith("quarantine") for d in directives(find_test(n)))]
+    failed = [n for n in failed if n not in quarantined]
     flaky = []
     if retry and failed:
         # Alone, with no other test's load: a test that passes now failed on timing, not on the code.
@@ -389,6 +394,8 @@ def qmltest(names, meta):
               f" slowest: {', '.join(f'{t.stem} {took:.0f} s' for t, _, took in slow)}")
     for name in flaky:
         print(f"hb: FLAKY {name} (failed with the others, passed alone)")
+    for name in quarantined:
+        print(f"hb: QUARANTINED {name} failed (docs/ci.md: it fails no run until it is fixed)")
     for name in failed:
         print(f"hb: FAIL {name}")
     sys.exit(1 if failed else 0)

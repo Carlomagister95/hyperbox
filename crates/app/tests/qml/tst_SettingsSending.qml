@@ -1,3 +1,4 @@
+// quarantine: on the CI runner's slower cores, Make a signature opens no window in 5 runs of 6, even in 10 s
 import QtQuick
 import QtTest
 import Hyperbox

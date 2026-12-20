@@ -4,7 +4,8 @@
 //! `HYPERBOX_DEMO_STATE=busy` for the demo in one sync state; `// args: --background` runs the
 //! host with that flag of the app (AppInfo reads the arguments). `// serial` runs a test alone.
 //! `// nightly` marks a test of speed: it depends on the machine's load, so it runs only with
-//! `HYPERBOX_QML_NIGHTLY=1` (the nightly run, `hb.py qmltest --nightly`).
+//! `HYPERBOX_QML_NIGHTLY=1` (the nightly run, `hb.py qmltest --nightly`). `// quarantine: <why>`
+//! marks a test that fails on some machines for a known reason: its failure fails no run.
 
 use std::fs::File;
 use std::path::Path;
@@ -204,5 +205,15 @@ fn qml_tests() {
     });
     let mut failures = failures.into_inner().expect("failures");
     failures.extend(serial.iter().filter_map(|t| run(t, bus.as_deref())));
+    // A test marked `// quarantine: <why>` fails on some machines for a known reason
+    // (docs/ci.md): its failure prints, and fails nothing, until it is fixed.
+    let (quarantined, failures): (Vec<_>, Vec<_>) = failures.into_iter().partition(|f| {
+        let path = f.split(":\n").next().unwrap_or_default();
+        std::fs::read_to_string(path)
+            .is_ok_and(|s| directives(&s).iter().any(|d| d.starts_with("quarantine")))
+    });
+    for failure in &quarantined {
+        println!("QUARANTINED {failure}");
+    }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

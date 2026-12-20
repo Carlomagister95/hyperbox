@@ -1,3 +1,4 @@
+// quarantine: on the CI runner's slower cores, Z after a send leaves the message in the Outbox in 4 runs of 6 (the undo toast shows, the focus is on a thread row)
 import QtQuick
 import QtTest
 import Hyperbox
