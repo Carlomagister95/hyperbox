@@ -162,7 +162,7 @@ The decisions behind the design are in [`docs/adr/`](docs/adr/), and the crate m
 ## What a good change looks like
 
 - **Small and focused.** One change per pull request, with a clear description and a screenshot for UI changes, in the dark and the light theme.
-- **`python3 tools/hb.py gate`** before you push. Your pull request gets fmt, clippy (`-D warnings`) and the plain Rust tests on GitHub's runner; the maintainers' merge queue then runs the whole gate, the QML tests too, before it lands ([docs/ci.md](docs/ci.md)).
+- **`python3 tools/hb.py gate`** before you push. Your pull request gets fmt, clippy (`-D warnings`) and the plain Rust tests on GitHub's runner; the maintainers run the rest, the QML tests too, before it lands ([docs/ci.md](docs/ci.md)).
 - **Tests that can fail.** Break the code once and see the new test fail.
 - **Untrusted input never panics.** Mail bytes, server JSON and search queries never reach SQL, headers or FTS syntax unescaped.
 - **Errors map to the contract.** `Auth`, `Offline`, `Server` (retry), `Rejected` (never retry), `CursorExpired` (full sync). A retried permanent error is a bug.
