@@ -2012,6 +2012,7 @@ dependencies = [
  "hyperbox-providers",
  "hyperbox-sync",
  "imap-proto",
+ "log",
  "ring",
  "rustls",
  "serde",
