@@ -53,9 +53,13 @@ QML tests take two marks in their first lines:
   gate runs in rootless Podman (`crun`, no cgroups of its own, so the service's cap holds for it).
 - **Speed tests.** A QML test of speed is `// nightly`; a Rust test of speed is named
   `…_within_N_ms` or `…_under_N_ms`, and GitHub's runner (`--no-qt`) leaves it out: a debug build there is too slow.
+- **Known gap.** GitHub's runner also leaves out `a_segfault_leaves_its_stack`: on its Ubuntu the
+  crash handler wrote no report in 2 runs of 4. It passes on Arch, where the gate runs it.
 - **The image** is `packaging/ci/Dockerfile` (Arch Linux, Qt, Rust 1.95.0, nextest, sccache). The
   runner builds it once for each version of the file (about 80 s). The volume `hyperbox-ci-cache`
-  keeps the cargo registry, sccache and `target/` warm between runs.
+  keeps the cargo registry, sccache and `target/` warm between runs; each image has its own
+  `target/` (a build script's choices, such as the linker qt-build-utils finds, stay in it), and
+  the gate removes the `target/` of older images.
 - **The Rust version** is pinned in the image and the workflow (`RUST_VERSION`): a new stable
   release cannot turn `main` red with new lints. Raise both together, in a pull request that
   passes the gate.

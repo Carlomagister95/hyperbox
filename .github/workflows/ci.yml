@@ -69,9 +69,14 @@ jobs:
           persist-credentials: false
       - name: Image
         run: |
-          image="hyperbox-ci:$(sha256sum packaging/ci/Dockerfile | cut -c1-12)"
+          hash=$(sha256sum packaging/ci/Dockerfile | cut -c1-12)
+          image="hyperbox-ci:$hash"
           podman image exists "$image" || podman build -q -t "$image" packaging/ci
           echo "IMAGE=$image" >> "$GITHUB_ENV"
+          # target/ per image: a build script's choices (qt-build-utils picks the linker it
+          # finds) stay in target/ and do not run again when only the image changed. sccache
+          # keeps the compiled code, so a new target/ builds in minutes.
+          echo "TARGET=/cache/target-$hash" >> "$GITHUB_ENV"
       - name: Gate
         env:
           # The queue checks the change against the main it lands on; main checks everything.
@@ -83,8 +88,9 @@ jobs:
           # 6 jobs: each C++ compile of Qt's headers takes over 1 GB.
           # The volume keeps the cargo registry, sccache and target/ warm between runs.
           podman run --rm --init -v "$PWD:/src" -v hyperbox-ci-cache:/cache \
-            -e CARGO_TERM_COLOR -e HYPERBOX_QML_JOBS=6 -e CARGO_BUILD_JOBS=6 \
+            -e CARGO_TERM_COLOR -e HYPERBOX_QML_JOBS=6 -e CARGO_BUILD_JOBS=6 -e CARGO_TARGET_DIR="$TARGET" \
             "$IMAGE" bash -c "git config --global --add safe.directory /src \
+              && find /cache -maxdepth 1 -name 'target*' ! -path '$TARGET' -exec rm -rf {} + \
               && python3 tools/ci.py ${BASE:+--base $BASE} $FULL"
 
   ci-ok:

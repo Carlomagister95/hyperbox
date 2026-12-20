@@ -123,9 +123,11 @@ def main():
         return
     # The QML tests are the qml step's (hb.py: 8 at a time, each on its own bus), not cargo's.
     nextest = shutil.which("cargo-nextest")
-    # A Rust test of speed is named `…_within_N_ms` or `…_under_N_ms`: GitHub's small runner
-    # (`--no-qt`) is too slow for it.
-    tests = "not test(qml_tests)" + (r" and not test(/_(within|under)_\d+_ms$/)" if args.no_qt else "")
+    # GitHub's runner (`--no-qt`) leaves out the Rust tests of speed (`…_within_N_ms`,
+    # `…_under_N_ms`: it is too slow for them) and the native crash test: on its Ubuntu the crash
+    # handler wrote no report in 2 runs of 4 (it passes on Arch, where the gate runs it).
+    quick = r" and not test(/_(within|under)_\d+_ms$/) and not test(=a_segfault_leaves_its_stack)"
+    tests = "not test(qml_tests)" + (quick if args.no_qt else "")
     test = (["cargo", "nextest", "run", "--profile", "ci", *packages(p["crates"]), "-E", tests]
             if nextest else ["cargo", "test", *packages(p["crates"]), "--", "--skip", "qml_tests"])
     qml = ["python3", "tools/hb.py", "qmltest", "--retry", "--all"]
