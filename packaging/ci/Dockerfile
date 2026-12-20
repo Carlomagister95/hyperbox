@@ -9,7 +9,7 @@ ARG RUST_VERSION=1.95.0
 # ComposeFlow do not load. dbus: each QML test runs on a private session bus (tools/hb.py).
 # qt6-webengine: Arch ships Qt PDF (the attachment previewer) in it.
 # xorg-server-xvfb and mesa: the QML tests draw with OpenGL in software.
-RUN pacman -Syu --noconfirm --needed base-devel git clang rustup sccache cargo-nextest python \
+RUN pacman -Syu --noconfirm --needed base-devel git clang lld rustup sccache cargo-nextest python \
       qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia qt6-wayland qt6-webengine \
       xorg-server-xvfb xorg-xauth mesa ttf-dejavu sqlite dbus \
   && pacman -Scc --noconfirm
@@ -17,8 +17,9 @@ RUN pacman -Syu --noconfirm --needed base-devel git clang rustup sccache cargo-n
 ENV RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=$RUST_VERSION CARGO_HOME=/cache/cargo
 RUN rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt
 # No debug info: tests do not need it, and the C++ of Qt with it took over 15 GB at 10 jobs.
-# The default linker, as the release uses: with mold, the crash reporter found no module for the
-# test binary (its notes are laid out otherwise), and those tests guard the release too.
+# lld: qt-build-utils links the Qt crates with the system's lld when ld is GNU bfd, as on the dev
+# machines; without it, it takes gold, which needs another archive order (litehtml in
+# hyperbox-render). No mold: with it the crash reporter found no module for the test binary.
 ENV PATH=/cache/cargo/bin:/opt/rustup/toolchains/$RUST_VERSION-x86_64-unknown-linux-gnu/bin:$PATH \
     RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=20G \
     CARGO_TARGET_DIR=/cache/target CARGO_INCREMENTAL=0 \
