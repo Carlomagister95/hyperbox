@@ -1819,6 +1819,7 @@ dependencies = [
  "hyperbox-providers",
  "hyperbox-store",
  "hyperbox-sync",
+ "jiff 0.2.43",
  "log",
  "serde_json",
  "tempfile",
