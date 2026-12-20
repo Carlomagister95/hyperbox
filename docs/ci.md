@@ -41,6 +41,8 @@ QML tests take two marks in their first lines:
     Outbox in 4 runs of 6 (the undo toast shows; the focus is on a thread row).
   - `tst_SettingsSending`: on the CI runner's slower cores, Make a signature opens no window in
     5 runs of 6, even in 10 s.
+  - `tst_CalendarDockResize`: it samples the panel's motion in windows of 80 px; on the CI
+    runner's slower cores a frame jumps past one, and the step waits until the host's limit.
 
 ## CI (`.github/workflows/ci.yml`)
 
