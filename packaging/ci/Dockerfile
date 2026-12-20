@@ -1,0 +1,23 @@
+# The CI image (.github/workflows/ci.yml, tools/ci.py): Arch Linux, as on the dev machines, with
+# Qt, the pinned Rust and the test tools installed once. CI tags it with this file's hash and
+# builds it on the runner when the hash is new; every other run starts at once.
+# The Rust version is pinned so a new stable release cannot turn main red with new lints.
+# Build: docker build -t hyperbox-ci packaging/ci
+FROM archlinux:latest
+ARG RUST_VERSION=1.95.0
+# qt6-multimedia: the attachment previewer plays audio and video; without it Main, AppShell and
+# ComposeFlow do not load. dbus: each QML test runs on a private session bus (tools/hb.py).
+# qt6-webengine: Arch ships Qt PDF (the attachment previewer) in it.
+# xorg-server-xvfb and mesa: the QML tests draw with OpenGL in software.
+RUN pacman -Syu --noconfirm --needed base-devel git clang mold rustup sccache cargo-nextest python \
+      qt6-base qt6-declarative qt6-shadertools qt6-svg qt6-multimedia qt6-wayland qt6-webengine \
+      xorg-server-xvfb xorg-xauth mesa ttf-dejavu sqlite dbus \
+  && pacman -Scc --noconfirm
+# The runner starts the container with its own HOME: rustup's home and version must not depend on it.
+ENV RUSTUP_HOME=/opt/rustup RUSTUP_TOOLCHAIN=$RUST_VERSION CARGO_HOME=/cache/cargo
+RUN rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy -c rustfmt
+ENV PATH=/cache/cargo/bin:/opt/rustup/toolchains/$RUST_VERSION-x86_64-unknown-linux-gnu/bin:$PATH \
+    RUSTC_WRAPPER=sccache SCCACHE_DIR=/cache/sccache SCCACHE_CACHE_SIZE=40G \
+    CARGO_TARGET_DIR=/cache/target CARGO_INCREMENTAL=0 \
+    RUSTFLAGS="-C link-arg=-fuse-ld=mold" QMAKE=qmake6
+WORKDIR /src
