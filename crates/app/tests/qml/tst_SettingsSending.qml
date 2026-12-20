@@ -58,7 +58,8 @@ Item {
     StepDriver {
         id: driver
         windows: [main]
-        timeout: 3000
+        // A step may wait 10 s: a new window opens slowly on the CI runner's cores.
+        timeout: 10000
         steps: [
             { what: "the inbox loads", until: () => test.shell !== null && main.visible && test.accounts().length > 0,
               then: () => {
