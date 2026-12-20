@@ -13,7 +13,7 @@ Every change passes the same checks before it reaches `main`, on a developer's m
 | fmt | `cargo fmt --all --check` | always |
 | clippy | `cargo clippy -p … --all-targets -- -D warnings` | a crate changed |
 | test | `cargo nextest run --profile ci -p …` | a crate changed |
-| qml | `hb.py qmltest --retry --all`, 8 at a time | QML, the kit, the app or the demo data changed |
+| qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed, 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
 
 - A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, the CI files) checks
   everything, as `--full` does. A change outside the crates (docs, packaging) checks only fmt. A
@@ -24,7 +24,7 @@ Every change passes the same checks before it reaches `main`, on a developer's m
 
 ## Flaky tests
 
-A test that fails runs once more. If it then passes, the run passes and reports it as **flaky**
+A test that fails runs again (nextest once; a QML test up to twice, alone). If it then passes, the run passes and reports it as **flaky**
 (nextest: `FLAKY`, `hb.py`: `hb: FLAKY tst_Name`). A flaky test is a bug in the test or the code:
 fix it soon, never leave it to retry for good.
 
@@ -47,8 +47,13 @@ QML tests take two marks in their first lines:
 | Event | Runner | What |
 | --- | --- | --- |
 | pull request (forks too) | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
-| merge queue | ours (`hyperbox-ci`) | the whole gate on the change merged onto the `main` it lands on |
-| push to `main` | ours | the whole gate (`--full`), so the cache follows `main` |
+| merge queue | ours (`hyperbox-ci`) | the gate on the change merged onto the `main` it lands on; the QML tests that use what changed |
+| push to `main`, and each night | ours | the whole gate (`--full`): every QML test; a red run shows a break at once |
+
+The queue runs only the QML tests that use what changed (owner, 2026-12-20): on the shared
+runner, a few of the 339 hit timing races in every full run, a different few each time, and the
+queue would block most changes on them. `main` and the nightly run still run all of them. Fix the
+races, then the queue can run every QML test again.
 
 `ci-ok` is the one check the merge queue requires.
 

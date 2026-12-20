@@ -10,7 +10,8 @@ every crate that depends on one. Then it runs, in this order, and stops at the f
   fmt     cargo fmt --all --check
   clippy  cargo clippy on those crates, all targets, -D warnings
   test    their tests: cargo nextest (profile ci: one retry, a pass on it is reported as flaky)
-  qml     every QML test, 8 at a time, when QML, the kit, the app or the demo data changed
+  qml     the QML tests that use what changed (hb.py qmltest --changed), 8 at a time, when QML,
+          the kit, the app or the demo data changed; every QML test with --full (main, nightly)
 
 A change to the build setup (Cargo.toml, Cargo.lock, .cargo/, rust-toolchain.toml, the CI files)
 checks everything, as `--full` does. A file outside the crates (docs, packaging) checks only fmt.
@@ -131,7 +132,9 @@ def main():
     tests = "not test(qml_tests)" + (quick if args.no_qt else "")
     test = (["cargo", "nextest", "run", "--profile", "ci", *packages(p["crates"]), "-E", tests]
             if nextest else ["cargo", "test", *packages(p["crates"]), "--", "--skip", "qml_tests"])
-    qml = ["python3", "tools/hb.py", "qmltest", "--retry", "--all"]
+    # The merge queue runs the QML tests that use what changed; main and the nightly run all of
+    # them (docs/ci.md: on the shared runner a few of the 339 hit timing races in each full run).
+    qml = ["python3", "tools/hb.py", "qmltest", "--retry", "--all" if p["full"] else "--changed"]
     if sys.platform == "linux":
         # Tests that start the app's host need a display and a session bus (single_instance); the
         # desktop's GLX on Xwayland fails on and off ("Failed to create temporary context").
@@ -148,7 +151,7 @@ def main():
     for step in steps:
         if not todo[step]:
             print(f"ci: {step}: nothing to check", flush=True)
-        elif not run(step, todo[step]):
+        elif not run(step, todo[step], {"HYPERBOX_CI_BASE": args.base or ""}):
             sys.exit(f"ci: {step} failed")
     print("ci: all checks passed")
 

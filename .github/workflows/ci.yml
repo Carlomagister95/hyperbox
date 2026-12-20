@@ -6,9 +6,10 @@
 #                 clippy and the tests of the changed plain Rust crates (no Qt). Quick feedback;
 #                 it runs no code on our machines.
 #   merge_group   The merge queue: the pull request merged on top of main as it will land. The
-#                 whole gate (clippy, tests, every QML test) on our runner, in a container with a
-#                 warm cache. main moves only when this passes.
-#   push to main  The same gate on main itself, so the cache follows main.
+#                 whole gate (clippy, tests, the QML tests that use what changed) on our runner,
+#                 in a container with a warm cache. main moves only when this passes.
+#   push to main  The whole gate on main itself, every QML test too, so a break shows at once
+#                 and the cache follows main. The same each night (schedule).
 #
 # `ci-ok` is the one check the merge queue requires.
 name: CI
@@ -18,6 +19,8 @@ on:
   merge_group:
   push:
     branches: [main]
+  schedule:
+    - cron: "30 2 * * *"
   workflow_dispatch:
 permissions:
   contents: read

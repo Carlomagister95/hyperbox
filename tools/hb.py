@@ -8,7 +8,7 @@
     hb qmltest --changed          the tests that use what the branch changed (the dev loop)
     hb qmltest --all              every QML test but the `// nightly` ones (HYPERBOX_QML_JOBS or -j N: how many at once)
     hb qmltest --nightly          every QML test, the speed tests marked `// nightly` too
-    hb qmltest --retry ...        a failed test runs once more, alone: a pass then is flaky, not failed
+    hb qmltest --retry ...        a failed test runs up to twice more, alone: a pass then is flaky, not failed
     hb gate [--full]              the checks CI runs, on what the branch changed (tools/ci.py)
     hb capture <file.qml> <out.png> [w h theme]   screenshot a driver, QML from the source tree
     hb run [args]                 start the app (default --demo), QML from the source tree
@@ -290,8 +290,10 @@ def directives(test):
 def changed_tests():
     """The tests that name a type the branch changed, or a type that uses one. A QML file is its
     type (Format.qml: Format); a Rust file is its CamelCase name (signature_editor.rs:
-    SignatureEditor), as its QML type is named. A changed test always runs."""
-    base = subprocess.run(["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+    SignatureEditor), as its QML type is named. A changed test always runs. The base is the
+    branch's merge base with origin/main, or HYPERBOX_CI_BASE (the merge queue's main)."""
+    base = os.environ.get("HYPERBOX_CI_BASE") or subprocess.run(
+        ["git", "merge-base", "HEAD", "origin/main"], cwd=ROOT, capture_output=True, text=True).stdout.strip()
     files = subprocess.run(["git", "diff", "--name-only", base], cwd=ROOT, capture_output=True, text=True).stdout.split()
     files += subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True).stdout.split()
     tests = {Path(f).name for f in files if Path(f).name.startswith("tst_") and f.endswith(".qml")}
@@ -381,13 +383,16 @@ def qmltest(names, meta):
     failed = [n for n in failed if n not in quarantined]
     flaky = []
     if retry and failed:
-        # Alone, with no other test's load: a test that passes now failed on timing, not on the code.
+        # Alone, with no other test's load, up to twice: a test that passes now failed on timing,
+        # not on the code.
         print(f"hb: running the {len(failed)} failed tests again, one at a time", flush=True)
         for name in list(failed):
-            test, code, lines, took = run_test(capture, find_test(name))
-            if code == 0 and not lines:
-                failed.remove(name)
-                flaky.append(name)
+            for _ in range(2):
+                test, code, lines, took = run_test(capture, find_test(name))
+                if code == 0 and not lines:
+                    failed.remove(name)
+                    flaky.append(name)
+                    break
     if len(results) > 1:
         slow = sorted(results, key=lambda r: -r[2])[:5]
         print(f"hb: {len(results)} tests, {len(failed)} failed, {time.monotonic() - start:.0f} s with {jobs} at once;"
