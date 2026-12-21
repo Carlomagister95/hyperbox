@@ -108,7 +108,6 @@ Item {
         steps: [
             { what: "motion on; the demo thread opens", until: () => shell.thread?.subject === "Flight change for Friday" && compose.message >= 0,
               then: () => {
-                  Theme.motionScale = 1
                   composeFile.setValue("undoSend", 5)
                   test.key(Qt.Key_R)
               } },

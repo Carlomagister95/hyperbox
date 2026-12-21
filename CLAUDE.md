@@ -45,8 +45,9 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 - `hb.py build capture` (or `app`, `bench`): builds only that binary. Never `--bins` or `--workspace`.
 - **QML needs no build.** `hb.py qmltest tst_Name`, `hb.py qmltest --changed`, `hb.py capture driver.qml out.png` and `hb.py run` read QML from the source folders. A build is needed only for Rust or C++ changes.
 - `hb.py test <crate> [filter]`: one crate's tests.
-- `hb.py gate`: fmt, clippy, the tests of the crates you touched and their users, and every QML test when QML, the kit, the app or the demo data changed. It is the same `tools/ci.py` that CI runs. Every push to `main` runs every check; a red `main` comes first.
-- A test that passes only on its retry is FLAKY: fix it, or name it in the PR. A QML speed test is `// nightly`; one that times motion is `// serial`.
+- `hb.py gate`: fmt, clippy, the tests of the crates you touched and their users, and the QML tests that use what changed (`docs/ci.md`). It is the same `tools/ci.py` that CI runs, on the pull request merged onto `main`; the nightly run checks everything, and a red nightly run comes first.
+- A test that passes only on its retry is FLAKY: fix it, or name it in the PR. A QML speed test is `// nightly`.
+- **No motion in QML tests**: they run with reduced motion and check the end state, never a frame in between (`docs/ci.md`).
 - Bench and visual-regression runs happen when the owner asks. Compare a bench run with `docs/bench/README.md`; a new baseline updates it in the same PR.
 - Any build, test or CI step that takes more than one minute is a problem: report it to the owner.
 - **Dev profile**: a debug build is the `Devel` profile (app ID `email.hyperbox.Hyperbox.Devel`, its own data, settings and keyring). Code that names the app ID, a data, config or cache folder, Qt's organization or a keyring name uses `hyperbox_core::profile`, never a literal.
@@ -114,7 +115,7 @@ Read the file for each area you touch before you start. When you learn a lesson 
 | File | Area |
 | --- | --- |
 | `docs/agents/qml.md` | QML layouts, bindings, lists, popups, animations, scrolling, Settings, garbage collector |
-| `docs/agents/qml-tests-and-captures.md` | QML tests, StepDriver, captures, timing of motion in tests |
+| `docs/agents/qml-tests-and-captures.md` | QML tests, StepDriver, captures |
 | `docs/agents/build.md` | sccache, cxx-qt, Qt upgrades, new QML files |
 | `docs/agents/app-lifecycle.md` | Start, quit, D-Bus, desktop identity, the store on start, window chrome |
 | `docs/agents/mail-rendering.md` | litehtml mail pages, the reader, PDF, rich text in the composer |

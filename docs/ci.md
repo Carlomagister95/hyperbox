@@ -29,9 +29,28 @@ A test that fails runs again (nextest once; a QML test up to twice, alone). If i
 (nextest: `FLAKY`, `hb.py`: `hb: FLAKY tst_Name`). A flaky test is a bug in the test or the code:
 fix it soon, never leave it to retry for good.
 
-QML tests take two marks in their first lines:
+## No motion in QML tests
 
-- `// serial`: the test times motion on the wall clock; it runs alone, after the others.
+A QML test checks what the app does, never how it moves (owner, 2026-12-21). The test host
+(`hyperbox-capture`) runs every `tst_*.qml` with reduced motion, `Theme.motionScale` 0, and sets
+it back to 0 when the test changes it: the app then skips movement and keeps only very short
+fades. A test checks the end state (the card is in the thread, the pill is gone), never a frame
+in between or the length of a motion. The look of motion is checked by eye in the running app.
+
+Only a test marked `// motion: <why>` may turn motion on, for one of three reasons: input that
+moves (the glide after a fast lift, the overscroll stretch, a page that follows the fingers), the
+Motion setting itself, or a check that a hidden part runs no animation (the idle CPU bug). Now:
+`tst_Scrolling`, `tst_WheelInput`, `tst_ReaderZoom`, `tst_NavStackSwipe`, `tst_SettingsNavigation`,
+`tst_Theme`, `tst_SkeletonHidden`, `tst_OnboardSceneHidden`, `tst_SendEdgeHidden`.
+
+Running at reduced motion also tests that setting, which most tests never did: it found a theme
+change that did not apply with Reduced motion on, and the two `tst_ThreadFold` bugs below.
+
+QML tests take these marks in their first lines:
+
+- `// motion: <why>`: see above.
+- `// serial`: the test depends on the wall clock (a timer, a hidden part that must not run); it
+  runs alone, after the others.
 - `// nightly`: the test measures speed (it depends on the machine's load); it runs only in the
   nightly run (`hb.py qmltest --nightly`, or `HYPERBOX_QML_NIGHTLY=1` for `cargo test`), never in
   the gate.
@@ -42,8 +61,8 @@ QML tests take two marks in their first lines:
     Outbox in 4 runs of 6 (the undo toast shows; the focus is on a thread row).
   - `tst_SettingsSending`: on the CI runner's slower cores, Make a signature opens no window in
     5 runs of 6, even in 10 s.
-  - `tst_CalendarDockResize`: it samples the panel's motion in windows of 80 px; on the CI
-    runner's slower cores a frame jumps past one, and the step waits until the host's limit.
+  - `tst_ThreadFold`: at reduced motion, Show more scrolls before the page grows, so the first
+    new row is cut, and one wheel notch moves about 123 px too far while older cards are made.
 
 ## CI (`.github/workflows/ci.yml`)
 
