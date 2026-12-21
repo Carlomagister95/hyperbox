@@ -2,14 +2,13 @@
 
 ## Tests
 - QML tests (`tst_*.qml` in `crates/ui/tests` and `crates/app/tests/qml`) pass when they print nothing. Break a new test once to see it fail.
-- A test with steps uses `StepDriver` (`crates/ui/tests/support`), never its own step Timer. It runs each step once, waits for the layout polish before each step, and at the end waits for popups to close (a teardown mid-fade crashes Qt). A step during a Shape's dash motion sets `layout: false` (it polishes on every frame). A hidden window runs no exit transition: show it again before a popup in it closes.
+- A test with steps uses `StepDriver` (`crates/ui/tests/support`), never its own step Timer. It runs each step once, waits for the layout polish before each step, and at the end waits for popups that close (a teardown mid-fade crashes Qt); one that rests open does not hold the end. A step during a Shape's dash motion sets `layout: false` (it polishes on every frame). A hidden window runs no exit transition: show it again before a popup in it closes.
 - A test that closes Main and makes it again waits until the old window is gone (`until: () => test.closed === null`): `destroy()` is deferred, and Settings writes 500 ms later.
 - A test checks no motion: the host runs it at reduced motion and checks only the end state (`docs/ci.md`, "No motion in QML tests"). Only `// motion: <why>` tests may turn motion on.
 - A behavior that runs on an animation (a toast's lifetime on a `NumberAnimation`) runs ahead of the wall clock in the offscreen window, which has no vsync. Such a test puts the animation on the wall clock with `// env: QSG_USE_SIMPLE_ANIMATION_DRIVER=1` (`tst_SendToast`). A test takes several `// env:` lines.
 - QML tests and captures start on a private D-Bus (`tools/dbus/session.conf`). Never run a test copy of the app on the desktop's session bus: a running Hyperbox owns the bus name, and the copy waits.
 - A test fixture that names a real font reads differently on a platform that ships it: name a font no platform has.
 - A step waits (`until`) for the state it checks, not for the signal or label that comes before it: a record, a drawn page or the demo's own answer from another thread can come a turn later, and the test then fails only on a loaded machine.
-- A test that quits the app waits until the thread is open: Qt warns about each item that a quit destroys half made.
 - To find a flaky test, run it 20 or more times with 10 at once under one `xvfb-run`. Several `xvfb-run -a` started together can take the same display, and the first to end kills the others.
 
 ## Captures
