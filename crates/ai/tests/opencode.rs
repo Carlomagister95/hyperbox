@@ -103,8 +103,57 @@ async fn status_uses_initialize_only_and_models_reads_cli_without_session() {
 }
 
 #[tokio::test]
-async fn status_reports_signed_out_on_auth_error() {
+async fn status_reports_signed_out_on_empty_models_or_auth_error() {
     let fake = Fake::new();
+    // initialize succeeds, but `opencode models --pure` returns no available models -> SignIn::No.
+    fake.backend(
+        "opencode",
+        r#"if [ "$1" = "--version" ]; then
+  printf '1.18.21\n'
+  exit 0
+fi
+if [ "$1" = "models" ]; then
+  exit 0
+fi
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+    );
+    let status = driver(AiBackend::OpenCode, fake.env()).status().await;
+    assert_eq!(status.signed_in, SignIn::No);
+    assert!(status.models.is_empty());
+
+    // initialize succeeds, `opencode models --pure` exits non-zero with a generic error -> Unknown.
+    fake.backend(
+        "opencode",
+        r#"if [ "$1" = "--version" ]; then
+  printf '1.18.21\n'
+  exit 0
+fi
+if [ "$1" = "models" ]; then
+  printf 'temporary failure\n' >&2
+  exit 1
+fi
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+    );
+    let status_unknown = driver(AiBackend::OpenCode, fake.env()).status().await;
+    assert_eq!(status_unknown.signed_in, SignIn::Unknown);
+
+    // initialize itself reports auth error -> SignIn::No even if models output exists.
     fake.backend(
         "opencode",
         &fake_opencode_acp(
@@ -113,9 +162,9 @@ async fn status_reports_signed_out_on_auth_error() {
       ;;"#,
         ),
     );
-    let status = driver(AiBackend::OpenCode, fake.env()).status().await;
-    assert_eq!(status.signed_in, SignIn::No);
-    assert!(status.models.is_empty());
+    let status_auth = driver(AiBackend::OpenCode, fake.env()).status().await;
+    assert_eq!(status_auth.signed_in, SignIn::No);
+    assert!(status_auth.models.is_empty());
 }
 
 #[tokio::test]

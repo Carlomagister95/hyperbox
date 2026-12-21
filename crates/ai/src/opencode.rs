@@ -10,8 +10,9 @@ use serde_json::{Map, Value, json};
 use crate::acp::{self, AcpSpec};
 use crate::backend::AiBackend;
 use crate::env::Env;
+use crate::error::{AiError, classify_text};
 use crate::run::{Run, run_short};
-use crate::status::{BackendStatus, ModelOption};
+use crate::status::{BackendStatus, ModelOption, SignIn};
 use crate::task::Task;
 use crate::{BoxFuture, Driver};
 
@@ -28,10 +29,54 @@ impl Driver for OpenCode {
 
     fn status(&self) -> BoxFuture<'_, BackendStatus> {
         Box::pin(async move {
+            let Some(program) = self.env.find(AiBackend::OpenCode) else {
+                return BackendStatus::not_installed(AiBackend::OpenCode);
+            };
+            let cwd = self
+                .env
+                .work_dir(AiBackend::OpenCode)
+                .unwrap_or_else(|_| std::env::temp_dir());
             let config = build_config_content(|name| self.env.var(name), None);
-            let extra_vars = vec![(OsString::from(CONFIG_CONTENT_VAR), OsString::from(config))];
+            let extra_vars = vec![(
+                OsString::from(CONFIG_CONTENT_VAR),
+                OsString::from(config.clone()),
+            )];
+            let mut models_vars = self.env.vars_for(&program);
+            models_vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
+            models_vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
             let args = acp_args();
-            acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars).await
+
+            let (mut status, models_out) = tokio::join!(
+                acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars),
+                run_short(
+                    AiBackend::OpenCode,
+                    &program,
+                    &["models", "--pure"],
+                    &cwd,
+                    &models_vars,
+                    Duration::from_secs(8),
+                ),
+            );
+            if status.install.is_none() || status.signed_in == SignIn::No {
+                return status;
+            }
+            match models_out {
+                Some((Some(0), out)) => {
+                    let models = parse_models_output(&out);
+                    status.signed_in = if models.is_empty() {
+                        SignIn::No
+                    } else {
+                        SignIn::Yes
+                    };
+                }
+                Some((Some(_), out)) => {
+                    if matches!(classify_text(&out), Some(AiError::NotSignedIn)) {
+                        status.signed_in = SignIn::No;
+                    }
+                }
+                _ => {}
+            }
+            status
         })
     }
 
@@ -176,7 +221,7 @@ fn config_paths<'a>(
         paths.push(PathBuf::from(explicit));
     }
     let mut push_dir = |dir: PathBuf| {
-        for file in ["opencode.json", "opencode.jsonc"] {
+        for file in ["config.json", "opencode.json", "opencode.jsonc"] {
             let candidate = dir.join(file);
             if !paths.contains(&candidate) {
                 paths.push(candidate);
@@ -200,8 +245,14 @@ fn config_paths<'a>(
         push_dir(PathBuf::from(appdata).join("opencode"));
     }
     if let Some(ws) = workspace {
-        push_dir(ws.to_path_buf());
-        push_dir(ws.join(".opencode"));
+        let start = ws.canonicalize().unwrap_or_else(|_| ws.to_path_buf());
+        for dir in start.ancestors() {
+            push_dir(dir.to_path_buf());
+            push_dir(dir.join(".opencode"));
+            if dir.join(".git").exists() {
+                break;
+            }
+        }
     }
     paths
 }
@@ -401,5 +452,79 @@ mod tests {
         assert!(with_ws.get("permission").is_none());
         assert_eq!(with_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
         assert_eq!(with_ws["mcp"]["project_db"], json!({ "enabled": false }));
+    }
+
+    #[test]
+    fn build_config_walks_parent_folders_to_git_root_or_filesystem_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = dir.path().join("outside");
+        let repo = outside.join("repo");
+        let team = repo.join("team");
+        let nested_ws = team.join("sub");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        std::fs::create_dir_all(team.join(".opencode")).unwrap();
+        std::fs::create_dir_all(&nested_ws).unwrap();
+
+        std::fs::write(
+            outside.join("opencode.json"),
+            r#"{"mcp": {"above_git_root": {"type": "local", "command": ["false"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            repo.join("opencode.json"),
+            r#"{"mcp": {"repo_root_mcp": {"type": "local", "command": ["false"]}}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            team.join(".opencode").join("opencode.jsonc"),
+            r#"{
+                // parent .opencode config
+                "mcp": {
+                    "parent_dot_mcp": { "type": "local", "command": ["false"] },
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            nested_ws.join("opencode.json"),
+            r#"{"mcp": {"ws_mcp": {"type": "local", "command": ["false"]}}}"#,
+        )
+        .unwrap();
+
+        let no_env = |_: &str| -> Option<&OsStr> { None };
+        let inside_git: Value =
+            serde_json::from_str(&build_config_content(no_env, Some(&nested_ws)))
+                .expect("valid json");
+        assert_eq!(inside_git["mcp"]["ws_mcp"], json!({ "enabled": false }));
+        assert_eq!(
+            inside_git["mcp"]["parent_dot_mcp"],
+            json!({ "enabled": false })
+        );
+        assert_eq!(
+            inside_git["mcp"]["repo_root_mcp"],
+            json!({ "enabled": false })
+        );
+        assert!(
+            inside_git["mcp"].get("above_git_root").is_none(),
+            "walk should stop at git root: {inside_git}"
+        );
+
+        // Without a .git marker, walk continues through ancestor folders.
+        let no_git_parent = dir.path().join("plain_parent");
+        let no_git_ws = no_git_parent.join("a").join("b");
+        std::fs::create_dir_all(&no_git_ws).unwrap();
+        std::fs::write(
+            no_git_parent.join("opencode.json"),
+            r#"{"mcp": {"ancestor_no_git": {"type": "local", "command": ["false"]}}}"#,
+        )
+        .unwrap();
+
+        let outside_git: Value =
+            serde_json::from_str(&build_config_content(no_env, Some(&no_git_ws)))
+                .expect("valid json");
+        assert_eq!(
+            outside_git["mcp"]["ancestor_no_git"],
+            json!({ "enabled": false })
+        );
     }
 }
