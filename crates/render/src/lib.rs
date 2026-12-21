@@ -20,3 +20,6 @@ pub fn release_memory() {
     // SAFETY: the caller is on the GUI thread, where the pages live.
     unsafe { hyperbox_render_release_memory() };
 }
+
+mod pdf;
+pub use pdf::{Keep, PdfError, PdfPart, pdf_images, write_pdf};
