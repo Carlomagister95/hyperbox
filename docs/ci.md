@@ -1,7 +1,7 @@
 # Checks and CI
 
 Every change passes the same checks before it reaches `main`, on a developer's machine and in CI.
-A pull request merges only when CI's `ci-ok` passes, and every push to `main` runs everything.
+A pull request merges only when CI's `ci-ok` passes, and each night CI runs everything on `main`.
 
 ## The checks: `tools/ci.py`
 
@@ -13,10 +13,11 @@ A pull request merges only when CI's `ci-ok` passes, and every push to `main` ru
 | fmt | `cargo fmt --all --check` | always |
 | clippy | `cargo clippy -p … --all-targets -- -D warnings` | a crate changed |
 | test | `cargo nextest run --profile ci -p …` | a crate changed |
-| qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed, 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
+| qml | `hb.py qmltest --retry --changed`: the QML tests that use what changed (see below), 8 at a time; with `--full`, all of them | QML, the kit, the app or the demo data changed |
 
-- A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, the CI files) checks
-  everything, as `--full` does. A change outside the crates (docs, packaging) checks only fmt. A
+- A change to the build setup (`Cargo.toml`, `Cargo.lock`, `.cargo/`, `ci.yml`, `tools/ci.py`,
+  `tools/hb.py`, `packaging/ci/`) checks everything, as `--full` does. The other workflows
+  (`release.yml`) do not. A change outside the crates (docs, packaging) checks only fmt. A
   `.qml` change compiles nothing: the QML tests read QML from the source folders.
 - `--plan` prints what would run; `--step qml` runs one step.
 - With a warm cache, a full gate takes about 5 minutes on a 16-core machine (fmt 2 s, clippy 30 s,
@@ -50,7 +51,7 @@ QML tests take two marks in their first lines:
 | --- | --- | --- |
 | pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
 | pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
-| push to `main`, and each night | ours | the whole gate (`--full`): every QML test; a red run shows a break at once |
+| each night (02:30 UTC), or by hand | ours | the whole gate (`--full`) on `main`: every QML test |
 
 `ci-ok` is the one required check: a pull request merges only when it passes. There is no merge
 queue (GitHub has one only for repositories of an organization; the owner chose plain CI,
@@ -59,7 +60,20 @@ queue (GitHub has one only for repositories of an organization; the owner chose 
 
 A pull request runs only the QML tests that use what changed (owner, 2026-12-20): on the shared
 runner, a few of the 339 hit timing races in every full run, a different few each time, and they
-would block most changes. `main` and the nightly run still run all of them.
+would block most changes. The nightly run still runs all of them.
+
+A push to `main` runs no CI: its pull request already ran the gate on the same merge onto
+`main`, and the one runner then stayed busy for 10 minutes after each merge while new pull
+requests waited (owner, 2026-12-21). Two pull requests that pass alone and break together show
+in the next nightly run.
+
+**Which QML tests use a change** (`hb.py qmltest --changed`): a changed test; the tests that
+use a changed QML type (the file's name); the tests that use a QML type that a changed Rust or
+C++ file registers (a cxx-qt `#[qml_element]`, a C++ `QML_ELEMENT`), or, for an app Rust file
+that registers none, the types of the app files that use its module; and, one step out, the
+tests that use a QML type that uses one of those. A word in a comment or a string does not
+count, except a string that loads a QML file. A change to the demo data runs every test. Rust
+outside the app crate has its own tests and picks no QML test.
 
 - **Fork code never runs on our machines.** A pull request from a fork runs on GitHub's runner
   only. Our runner runs only branches of this repo, which only its maintainers can push.
@@ -86,4 +100,4 @@ would block most changes. `main` and the nightly run still run all of them.
 
 Push the branch, open the pull request, and merge it with `gh pr merge --auto --merge`: GitHub
 merges it when `ci-ok` passes. Nobody waits for it; a failed gate leaves the pull request open,
-with the log. A red run on `main` is everyone's first task.
+with the log. A red nightly run is everyone's first task.
