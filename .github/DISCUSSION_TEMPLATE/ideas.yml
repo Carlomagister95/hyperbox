@@ -1,11 +1,10 @@
-name: Feature request
-description: Something Hyperbox should do, or do differently. Start here before you write code.
+title: "Idea: "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for the idea. A feature or UI change starts here: when a maintainer accepts it and its design is ready, the issue gets the `accepted` label, and a pull request is welcome ([CONTRIBUTING.md](https://github.com/daedlock/hyperbox/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request)). Issues are public: remove personal data from screenshots.
+        Thank you for the idea. Search the [Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) first, and vote for one that is already there. When a maintainer accepts an idea and its design is ready, it becomes an issue with the `accepted` label, and a pull request is welcome ([CONTRIBUTING.md](https://github.com/daedlock/hyperbox/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request)). Discussions are public: remove personal data from screenshots.
   - type: textarea
     id: problem
     attributes:

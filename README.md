@@ -317,7 +317,7 @@ Hyperbox is free and open source, and it always will be. I build it alone, with 
 
 ## Community and support
 
-- **Talk:** [Discord](https://discord.gg/SWndJDP7tn)
+- **Talk:** [Discord](https://discord.gg/SWndJDP7tn) · [Discussions](https://github.com/daedlock/hyperbox/discussions) (questions and ideas)
 - **Report a bug:** [what to send](docs/bug-report.md)
 - **Contribute:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **How it is made:** by one developer with Claude Code agents, from written rules ([CLAUDE.md](CLAUDE.md)) and [decision records](docs/adr/)

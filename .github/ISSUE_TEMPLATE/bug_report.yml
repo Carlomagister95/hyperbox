@@ -1,6 +1,6 @@
 name: Bug report
 description: Hyperbox did something wrong, stopped, or did not start.
-labels: ["bug"]
+labels: ["bug", "triage"]
 body:
   - type: markdown
     attributes:
