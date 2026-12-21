@@ -18,7 +18,6 @@ Item {
     property int keySize: 18
     property color keyColor: Theme.surface
     property color keyTextColor: Theme.fgMuted
-    property color thenColor: Theme.fgSubtle
     property int horizontalAlignment: Text.AlignLeft
 
     // The words and keys: [{ word, presses, refused, after }], `after` the punctuation that
@@ -108,7 +107,6 @@ Item {
                     keyColor: root.keyColor
                     textColor: part.modelData.refused ? Theme.danger : root.keyTextColor
                     edgeColor: part.modelData.refused ? Theme.danger : Theme.lineStrong
-                    thenColor: root.thenColor
                 }
                 // Punctuation right after a key: 2 px from it.
                 Label {

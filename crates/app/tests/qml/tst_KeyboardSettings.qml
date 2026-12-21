@@ -71,6 +71,7 @@ Item {
                   check(test.removeX("mail.archive", "Y") !== null, "Y on Archive has its ×")
                   check(findBy(test.row("mail.archive"), c => c.isPart === true && c.keysText === "E")?.removeButton.visible === false,
                         "a built-in key has no ×")
+                  check(test.row("mail.toggleRead").recorder === null, "a row makes its recorder only when it records")
                   test.click(test.row("mail.toggleRead").plus)
               } },
             { what: "the + opens the recorder", until: () => test.page.recordingAction === "mail.toggleRead" && test.row("mail.toggleRead").recorder.activeFocus,

@@ -1021,8 +1021,9 @@ Item {
         }
     }
 
-    // Settings › Keyboard: the keys of every action, and keys of one's own. Made the first time
-    // it shows, then kept.
+    // Settings › Keyboard: the keys of every action, and keys of one's own. Its 90 rows take
+    // about 0.2 s to make: they are made in the background (asynchronous, over many frames) soon
+    // after Settings opens, or at once when the page shows first, then kept.
     Section {
         id: keyboardPage
         title: qsTr("Keyboard")
@@ -1030,6 +1031,11 @@ Item {
         readonly property bool wantsEsc: keyboardLoader.item?.wantsEsc ?? false
         property bool made: false
         onVisibleChanged: if (visible) made = true
+        Timer {
+            interval: 400
+            running: root.visible && !keyboardPage.made
+            onTriggered: keyboardPage.made = true
+        }
         ledeContent: KeyText {
             Layout.fillWidth: true
             Layout.maximumWidth: 600
@@ -1053,6 +1059,7 @@ Item {
             id: keyboardLoader
             Layout.fillWidth: true
             active: keyboardPage.made
+            asynchronous: true
             sourceComponent: KeyboardSettings {
                 overlay: keyboardPage
                 narrow: keyboardPage.narrow

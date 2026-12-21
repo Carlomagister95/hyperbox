@@ -22,8 +22,11 @@ Row {
     property color edgeColor: Theme.lineStrong
     // A flat 1 px edge all round (a found key), not the key's thicker bottom.
     property bool flat: false
+    // "+" between the caps of one press (Settings › Keyboard, as VS Code writes them), so a
+    // press never reads as two presses: [Ctrl]+[3], and [G] [G] for two presses.
+    property bool joined: false
 
-    spacing: 3
+    spacing: joined ? 0 : 3
     Accessible.role: Accessible.StaticText
     Accessible.name: KeyLabel.text(keys)
 
@@ -38,15 +41,31 @@ Row {
             id: cap
 
             required property string modelData
+            required property int index
+            // The "+" before a cap of a joined press: in the cap's left inset, so it takes room
+            // and the key face starts after it.
+            readonly property real plusRoom: root.joined && index > 0 ? Math.ceil(plus.implicitWidth) : 0
 
             // .hb-kbd: min-width 18, height 18, padding 0 5px, border 1 px (2 px at the bottom).
             // In a row of keys: 20 × 20 at least.
-            implicitWidth: Math.max(root.size, Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding)))
+            implicitWidth: plusRoom + Math.max(root.size, Math.round(Math.max(implicitBackgroundWidth, implicitContentWidth + (root.size === 20 ? 10 : 12))))
             implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
-            leftPadding: root.size === 20 ? 5 : 6
+            leftInset: plusRoom
+            leftPadding: plusRoom + (root.size === 20 ? 5 : 6)
             rightPadding: root.size === 20 ? 5 : 6
             topPadding: root.size === 20 ? 2 : 1
             bottomPadding: 2
+
+            Label {
+                id: plus
+                visible: cap.plusRoom > 0
+                anchors.verticalCenter: parent.verticalCenter
+                leftPadding: 2
+                rightPadding: 2
+                style: Theme.text.caption
+                color: Theme.fgSubtle
+                text: "+"
+            }
 
             background: Rectangle {
                 implicitHeight: root.size

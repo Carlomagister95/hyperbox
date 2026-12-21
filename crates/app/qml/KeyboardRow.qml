@@ -3,10 +3,10 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import Hyperbox.Ui
 
-// One action in Settings › Keyboard (artboards Settings2Keyboard*): its label and note on the
-// left; every key of the action on one line on the right, the built-in keys first, then each key
-// of the person's own as "or [cap] ×". The × is the only mark of a key of one's own. A 22 px ×
-// column at the right keeps the last cap of every row at one x, on wrapped lines too.
+// One action in Settings › Keyboard: its label and note on the left; on the right one line per
+// key, as the keymap editors of VS Code and Zed show them: the caps, where the key comes from
+// ("Built-in" or "Yours") and, for a key of one's own, its ×. A fixed label and × column keeps the
+// last cap of every line at one x.
 // A click on the row only moves the focus to it; Enter on the row or the + opens the recorder
 // line under it (KeyRecorder): a stray click never starts a recording.
 T.Control {
@@ -34,7 +34,11 @@ T.Control {
     property bool xFocused: false
     // The row's keys narrow enough to go under the text (a window of about 420 px).
     readonly property bool stacked: availableWidth <= 388
-    readonly property alias recorder: recorder
+    // The recorder line is made the first time the row records, then kept: made in every row, the
+    // lines were a third of the page's first open.
+    property Item recorder: null
+    property bool recorderMade: false
+    onRecordingChanged: if (recording) recorderMade = true
 
     // KeyText markup and spoken words of the row's keys, for a screen reader.
     Accessible.role: Accessible.ListItem
@@ -99,7 +103,6 @@ T.Control {
     onMotionChanged: applyMotion()
     onKeysJsonChanged: Qt.callLater(syncKeys)
     Component.onCompleted: syncKeys()
-    onAvailableWidthChanged: Qt.callLater(layoutLines)
 
     // ease-standard on x in [0, 1] (cubic-bezier(0.2, 0, 0, 1)), by bisection.
     function ease(x) {
@@ -130,17 +133,15 @@ T.Control {
         const list = next.slice()
         if (going !== "") list.splice(before.findIndex(b => b.keys === going), 0, removed[0])
         for (let i = 0; i < list.length; i++) {
-            const item = { keys: list[i].keys, pressText: list[i].presses.join("‖"), own: list[i].own, lead: i > 0,
-                           afterOwn: i > 0 && list[i - 1].own, line: 0, room: 1, alpha: 1 }
+            const item = { keys: list[i].keys, pressText: list[i].presses.join("‖"), own: list[i].own, room: 1, alpha: 1 }
             const at = indexOfPart(item.keys, i)
             if (at < 0) partModel.insert(i, item)
             else {
                 if (at !== i) partModel.move(at, i, 1)
-                for (const role of ["own", "lead", "afterOwn"]) partModel.setProperty(i, role, item[role])
+                partModel.setProperty(i, "own", item.own)
             }
         }
         while (partModel.count > list.length) partModel.remove(partModel.count - 1)
-        layoutLines()
         if (going !== "" || coming !== "") {
             motion = 0
             motionRun.duration = (going !== "" ? 110 : 120) * Theme.motionScale
@@ -154,9 +155,9 @@ T.Control {
         for (let i = from; i < partModel.count; i++) if (partModel.get(i).keys === keys) return i
         return -1
     }
-    // Each part's room and opacity in the motion: a going key fades at once (0–30 ms) and its room
-    // closes from 25 ms; a coming key opens its room (full at 0.78 of the curve) and fades in
-    // from 40 ms.
+    // Each line's room (its height) and opacity in the motion: a going key fades at once (0–30 ms)
+    // and its line closes from 25 ms; a coming key opens its line (full at 0.78 of the curve) and
+    // fades in from 40 ms.
     function applyMotion() {
         for (let i = 0; i < partModel.count; i++) {
             const keys = partModel.get(i).keys
@@ -179,11 +180,6 @@ T.Control {
             const at = indexOfPart(going, 0)
             going = ""
             if (at >= 0) partModel.remove(at)
-            for (let i = 0; i < partModel.count; i++) {
-                partModel.setProperty(i, "lead", i > 0)
-                partModel.setProperty(i, "afterOwn", i > 0 && partModel.get(i - 1).own)
-            }
-            layoutLines()
         }
         coming = ""
         motion = 1
@@ -191,48 +187,14 @@ T.Control {
         page.rowSettled(row)
     }
 
-    // The key line's lines: greedy, by each part's width, so a line never runs past the key
-    // column. Each line ends in the × column (22 px), filled by its last key's × or left empty.
-    readonly property FontMetrics mono: page.monoMetrics
+    // The source column: as wide as its longest word, so the caps of every line end at one x.
     readonly property FontMetrics sans: page.captionMetrics
-    function capsWidth(presses) {
-        let width = 0
-        presses.forEach((press, i) => {
-            if (i > 0) width += 8 + sans.advanceWidth(qsTr("then"))
-            const caps = KeyLabel.pressCaps(press)
-            caps.forEach((c, j) => width += (j > 0 ? 3 : 0) + Math.max(20, Math.round(mono.advanceWidth(c) + 10)))
-        })
-        return width
-    }
-    function partWidth(part) {
-        const lead = !part.lead ? 0 : (part.afterOwn ? 5 : 8) + sans.advanceWidth(qsTr("or")) + 8
-        return lead + capsWidth(part.pressText.split("‖")) + (part.own ? 22 : 0)
-    }
-    readonly property real keyColumnMax: stacked ? availableWidth : Math.max(60, availableWidth - 24 - Math.min(180, availableWidth * 0.36))
-    property int lineCount: 1
-    function layoutLines() {
-        let line = 0, width = 0
-        for (let i = 0; i < partModel.count; i++) {
-            const part = partModel.get(i)
-            const w = partWidth(part)
-            const tail = part.own ? 0 : 22
-            if (width > 0 && width + w + tail > keyColumnMax) {
-                line += 1
-                width = 0
-            }
-            width += w
-            if (partModel.get(i).line !== line) partModel.setProperty(i, "line", line)
-        }
-        lineCount = line + 1
-    }
+    readonly property real sourceWidth: 12 + Math.ceil(Math.max(sans.advanceWidth(qsTr("Built-in")), sans.advanceWidth(qsTr("Yours"))))
 
     // Focus after a key goes: the next ×, the one before it, or the +.
     function focusAfterRemove(index, reason) {
         const xs = []
-        for (const l of lines.children) {
-            if (!l.lineParts) continue
-            for (const p of l.lineParts.children) if (p.removeButton && p.visible && p.isOwn && p.keysText !== going) xs.push(p)
-        }
+        for (const p of lines.children) if (p.isPart && p.isOwn && p.keysText !== going) xs.push(p)
         xs.sort((a, b) => a.index - b.index)
         const next = xs.find(p => p.index > index) ?? xs[xs.length - 1]
         // Focus the app moved: the ring (for a key act), and no tooltip until it leaves.
@@ -244,14 +206,11 @@ T.Control {
 
     // The × of the key `keys`, once the row shows it (an Undo brings a key back).
     function focusKey(keys, reason) {
-        for (const l of lines.children) {
-            if (!l.lineParts) continue
-            for (const p of l.lineParts.children)
-                if (p.isPart && p.visible && p.keysText === keys && p.isOwn) {
-                    p.removeButton.forceActiveFocus(reason)
-                    return
-                }
-        }
+        for (const p of lines.children)
+            if (p.isPart && p.keysText === keys && p.isOwn) {
+                p.removeButton.forceActiveFocus(reason)
+                return
+            }
         forceActiveFocus(reason)
     }
 
@@ -310,44 +269,13 @@ T.Control {
                 }
             }
 
-            // The key column: each line right-aligned (left-aligned when stacked), the + 10 px
-            // before the first line's first cap.
+            // The key column: one line per key, right-aligned (left-aligned when stacked).
             Column {
                 id: lines
                 Layout.alignment: (row.stacked ? Qt.AlignLeft : Qt.AlignRight) | Qt.AlignTop
-                spacing: 6
                 Repeater {
-                    model: row.lineCount
-                    delegate: Item {
-                        id: lineItem
-                        required property int index
-                        readonly property alias lineParts: lineRow
-                        anchors.right: row.stacked ? undefined : parent.right
-                        width: lineRow.implicitWidth + (lineRow.endsOwn ? 0 : 22)
-                        height: 22
-                        Loader {
-                            active: lineItem.index === 0
-                            x: -32
-                            sourceComponent: plusComponent
-                        }
-                        Row {
-                            id: lineRow
-                            property bool endsOwn: false
-                            height: 22
-                            Repeater {
-                                model: partModel
-                                delegate: KeyPart {}
-                            }
-                            // The line's last visible part decides its end: its × or an empty column.
-                            function updateEnd() {
-                                let last = null
-                                for (const c of children) if (c.visible && c.isPart) last = c
-                                endsOwn = last ? last.isOwn : false
-                            }
-                            onChildrenChanged: Qt.callLater(updateEnd)
-                            onImplicitWidthChanged: Qt.callLater(updateEnd)
-                        }
-                    }
+                    model: partModel
+                    delegate: KeyLine {}
                 }
             }
         }
@@ -359,7 +287,7 @@ T.Control {
             id: recorderBox
             Layout.fillWidth: true
             clip: grow.running
-            readonly property real openHeight: recorderLine.implicitHeight + 8
+            readonly property real openHeight: (recorderLine.item?.implicitHeight ?? 0) + 8
             implicitHeight: row.recording ? openHeight : 0
             Behavior on implicitHeight {
                 NumberAnimation {
@@ -371,57 +299,63 @@ T.Control {
             }
             visible: implicitHeight > 0
 
-            GridLayout {
+            Loader {
                 id: recorderLine
                 anchors { left: parent.left; right: parent.right; top: parent.top; topMargin: 8; rightMargin: -8 }
-                readonly property bool wraps: row.availableWidth < 560
-                columns: wraps ? 1 : 2
-                columnSpacing: 16
-                rowSpacing: 8
-                opacity: row.recording ? 1 : 0
-                Behavior on opacity {
-                    NumberAnimation { duration: (row.recording ? 60 : 10) * Theme.motionScale }
-                }
+                active: row.recorderMade
+                sourceComponent: Component {
+                    GridLayout {
+                        readonly property bool wraps: row.availableWidth < 560
+                        columns: wraps ? 1 : 2
+                        columnSpacing: 16
+                        rowSpacing: 8
+                        opacity: row.recording ? 1 : 0
+                        Behavior on opacity {
+                            NumberAnimation { duration: (row.recording ? 60 : 10) * Theme.motionScale }
+                        }
 
-                KeyHint {
-                    id: hint
-                    Layout.fillWidth: true
-                    Layout.alignment: Qt.AlignVCenter
-                    readonly property var line: row.recording ? row.words.recorderLine(recorder.status, row.action, recorder.presses) : ({ text: "", tone: "info" })
-                    tone: line.tone
-                    text: line.text
-                }
-                RowLayout {
-                    Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
-                    spacing: 8
-                    KeyRecorder {
-                        id: recorder
-                        action: row.action
-                        enabled: row.recording
-                        onKept: keys => row.page.keep(row, keys)
-                        onCancelled: row.page.cancelRecording(true)
-                        onReplaceAsked: keys => row.page.replace(row, keys)
-                    }
-                    Button {
-                        id: offerButton
-                        visible: recorder.offering
-                        variant: "primary"
-                        size: "sm"
-                        Layout.preferredHeight: Theme.controlMd
-                        forceState: recorder.offering && recorder.activeFocus ? "focus" : ""
-                        focusPolicy: Qt.NoFocus
-                        text: hint.line.offer ?? ""
-                        onClicked: row.page.replace(row, recorder.keysText)
-                    }
-                    Button {
-                        id: cancelButton
-                        variant: "ghost"
-                        size: "sm"
-                        Layout.preferredHeight: Theme.controlMd
-                        focusPolicy: Qt.NoFocus
-                        kbd: "Esc"
-                        text: qsTr("Cancel")
-                        onClicked: row.page.cancelRecording(false)
+                        KeyHint {
+                            id: hint
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            readonly property var line: row.recording ? row.words.recorderLine(recorder.status, row.action, recorder.presses) : ({ text: "", tone: "info" })
+                            tone: line.tone
+                            text: line.text
+                        }
+                        RowLayout {
+                            Layout.alignment: Qt.AlignRight | Qt.AlignVCenter
+                            spacing: 8
+                            KeyRecorder {
+                                id: recorder
+                                Component.onCompleted: row.recorder = this
+                                action: row.action
+                                enabled: row.recording
+                                onKept: keys => row.page.keep(row, keys)
+                                onCancelled: row.page.cancelRecording(true)
+                                onReplaceAsked: keys => row.page.replace(row, keys)
+                            }
+                            Button {
+                                id: offerButton
+                                visible: recorder.offering
+                                variant: "primary"
+                                size: "sm"
+                                Layout.preferredHeight: Theme.controlMd
+                                forceState: recorder.offering && recorder.activeFocus ? "focus" : ""
+                                focusPolicy: Qt.NoFocus
+                                text: hint.line.offer ?? ""
+                                onClicked: row.page.replace(row, recorder.keysText)
+                            }
+                            Button {
+                                id: cancelButton
+                                variant: "ghost"
+                                size: "sm"
+                                Layout.preferredHeight: Theme.controlMd
+                                focusPolicy: Qt.NoFocus
+                                kbd: "Esc"
+                                text: qsTr("Cancel")
+                                onClicked: row.page.cancelRecording(false)
+                            }
+                        }
                     }
                 }
             }
@@ -429,7 +363,7 @@ T.Control {
     }
 
     // The + : 22 × 22, 10 px before the first cap of the first line, taking no room. Made in the
-    // first line (plusSlot); `plus` is that button.
+    // first line; `plus` is that button.
     property IconButton plus: null
     readonly property bool plusFocused: plus ? plus.visualFocus : false
     Component {
@@ -454,27 +388,15 @@ T.Control {
         }
     }
 
-    // A built-in cap under the pointer: its tooltip, to the left of the key column, centered on
-    // the row (above, it would cover the row above and the group heading).
-    property var hoveredBuiltIn: null
-    Tooltip {
-        id: builtInTip
-        parent: row
-        visible: row.hoveredBuiltIn !== null
-        keyText: row.hoveredBuiltIn ? qsTr("%1 is a built-in key.").arg(row.words.cap(row.hoveredBuiltIn)) : ""
-        x: lines.x + row.leftPadding - 48 - width
-        y: row.topPadding + Math.round((22 - height) / 2) - 1
-    }
 
-    component KeyPart: Item {
+    // One key: its caps, its source and its × (an empty × column for a built-in key). The first
+    // line holds the +, 10 px before its first cap.
+    component KeyLine: Item {
         id: part
         required property int index
         required property string keys
         required property string pressText
         required property bool own
-        required property bool lead
-        required property bool afterOwn
-        required property int line
         required property real room
         required property real alpha
         readonly property bool isPart: true
@@ -483,27 +405,25 @@ T.Control {
         readonly property var presses: pressText.split("‖")
         readonly property alias removeButton: removeX
         readonly property bool matched: row.matchKeys !== "" && keys === row.matchKeys
+        // A line is 22 px, 6 px under the one above it.
+        readonly property int pitch: index > 0 ? 28 : 22
 
-        visible: line === lineItem.index
-        width: Math.round(partRow.implicitWidth * room)
-        height: 22
+        anchors.right: row.stacked ? undefined : parent.right
+        width: partRow.implicitWidth
+        height: Math.round(pitch * room)
         clip: room < 1
         opacity: alpha
 
+        Loader {
+            active: part.index === 0
+            x: partRow.x + caps.x - 32
+            anchors.bottom: partRow.bottom
+            sourceComponent: plusComponent
+        }
         Row {
             id: partRow
-            anchors.right: parent.right
+            anchors { right: parent.right; bottom: parent.bottom }
             height: 22
-            Label {
-                visible: part.lead
-                anchors.verticalCenter: parent.verticalCenter
-                leftPadding: part.afterOwn ? 5 : 8
-                rightPadding: 8
-                style: Theme.text.caption
-                lineHeight: Theme.px(20)
-                color: Theme.fgSubtle
-                text: qsTr("or")
-            }
             KeyCaps {
                 id: caps
                 anchors.verticalCenter: parent.verticalCenter
@@ -511,20 +431,24 @@ T.Control {
                 keyColor: part.matched ? Theme.surfaceSelected : Theme.surface
                 edgeColor: part.matched ? Theme.fg : Theme.lineStrong
                 flat: part.matched
-                HoverHandler {
-                    enabled: !part.own
-                    onHoveredChanged: {
-                        if (hovered) row.hoveredBuiltIn = part.presses
-                        else if (row.hoveredBuiltIn === part.presses) row.hoveredBuiltIn = null
-                    }
-                }
             }
+            Label {
+                anchors.verticalCenter: parent.verticalCenter
+                // Stacked under the text, the lines start at the left: the word follows the caps.
+                width: row.stacked ? implicitWidth : row.sourceWidth
+                leftPadding: row.stacked ? 8 : 0
+                horizontalAlignment: row.stacked ? Text.AlignLeft : Text.AlignRight
+                style: Theme.text.caption
+                color: Theme.fgSubtle
+                text: part.own ? qsTr("Yours") : qsTr("Built-in")
+                Accessible.ignored: true
+            }
+            // The × column: 22 px, empty for a built-in key.
             Item {
-                visible: part.own
-                width: 2
+                width: part.own ? 2 : 22
                 height: 1
             }
-            // The × : 20 × 20 (a 24 × 24 hit area), the only mark of a key of one's own.
+            // The × : 20 × 20 (a 24 × 24 hit area).
             IconButton {
                 id: removeX
                 visible: part.own
@@ -536,7 +460,7 @@ T.Control {
                 icon.name: "x"
                 text: qsTr("Remove %1 from %2").arg(row.words.spoken(part.presses)).arg(row.label)
                 tooltipKeyText: qsTr("Remove %1 from %2").arg(row.words.cap(part.presses)).arg(row.label)
-                tooltipAbove: part.line === 0
+                tooltipAbove: part.index === 0
                 tooltipAlign: "end"
                 enabled: part.keys !== row.going
                 onVisualFocusChanged: row.xFocused = visualFocus

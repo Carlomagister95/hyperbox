@@ -16,10 +16,8 @@ ColumnLayout {
 
     readonly property alias words: words
     KeyboardWords { id: words }
-    // The type of the caps and of "or" and "then", for the rows' line breaks (one pair for all).
-    readonly property alias monoMetrics: monoMetrics
+    // The type of the rows' source words, for the width of their column (one for all).
     readonly property alias captionMetrics: captionMetrics
-    FontMetrics { id: monoMetrics; font: Theme.text.monoQuery.font }
     FontMetrics { id: captionMetrics; font: Theme.text.caption.font }
     readonly property var problems: Keymap.problems
     readonly property int ownCount: {

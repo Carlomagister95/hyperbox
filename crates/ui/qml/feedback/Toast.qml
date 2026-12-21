@@ -270,7 +270,6 @@ T.Popup {
                         lineHeight: Theme.px(20)
                         color: control.inverse ? Theme.fgOnPrimary : Theme.fg
                         keyColor: Theme.surfaceRaisedHover
-                        thenColor: Theme.fgMuted
                         text: control.keyMessage
                         Accessible.ignored: true
                     }

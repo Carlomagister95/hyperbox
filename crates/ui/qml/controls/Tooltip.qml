@@ -74,7 +74,6 @@ T.ToolTip {
                     lineHeight: Theme.px(20)
                     color: Theme.fg
                     keyColor: Theme.surfaceRaisedHover
-                    thenColor: Theme.fgMuted
                     text: control.keyText
                 }
                 Kbd {
