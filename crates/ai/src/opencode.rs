@@ -1,0 +1,345 @@
+//! OpenCode backend over ACP (`opencode acp --pure`).
+
+use std::collections::BTreeSet;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use crate::acp::{self, AcpSpec};
+use crate::backend::AiBackend;
+use crate::env::Env;
+use crate::run::Run;
+use crate::status::BackendStatus;
+use crate::task::Task;
+use crate::{BoxFuture, Driver};
+
+const CONFIG_CONTENT_VAR: &str = "OPENCODE_CONFIG_CONTENT";
+
+pub(crate) struct OpenCode {
+    pub env: Env,
+}
+
+impl Driver for OpenCode {
+    fn backend(&self) -> AiBackend {
+        AiBackend::OpenCode
+    }
+
+    fn status(&self) -> BoxFuture<'_, BackendStatus> {
+        Box::pin(async move {
+            let config = build_config_content(|name| self.env.var(name), None);
+            let extra_vars = vec![(OsString::from(CONFIG_CONTENT_VAR), OsString::from(config))];
+            let args = acp_args();
+            acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars).await
+        })
+    }
+
+    fn run(&self, task: Task) -> Run {
+        let env = self.env.clone();
+        acp::run(AiBackend::OpenCode, env, task, |task, prepared| {
+            let config = build_config_content(
+                |name| var_from_slice(&prepared.vars, name),
+                task.workspace.as_deref(),
+            );
+            let mut vars = prepared.vars.clone();
+            vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
+            vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
+            Ok(AcpSpec {
+                args: acp_args(),
+                vars,
+                cwd: prepared.cwd.clone(),
+            })
+        })
+    }
+}
+
+fn acp_args() -> Vec<OsString> {
+    vec![OsString::from("acp"), OsString::from("--pure")]
+}
+
+fn var_from_slice<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
+    vars.iter()
+        .rev()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.as_os_str())
+}
+
+/// Builds `OPENCODE_CONFIG_CONTENT` to isolate one OpenCode ACP process.
+///
+/// OpenCode deep-merges config files, so `"mcp": {}` leaves the person's configured MCP servers
+/// active. Every server name found in the person's config files is explicitly turned off with
+/// `{"enabled": false}`. Plugins are disabled (`"plugin": []`) in addition to `--pure`. Runs
+/// without a workspace also set `"permission": "deny"` as defense in depth alongside ACP's
+/// client-side permission refusal.
+pub(crate) fn build_config_content<'a>(
+    get_var: impl Fn(&str) -> Option<&'a OsStr>,
+    workspace: Option<&Path>,
+) -> String {
+    let disabled_mcp = discover_mcp_servers(&get_var, workspace);
+    let mut mcp_map = Map::new();
+    for name in disabled_mcp {
+        mcp_map.insert(name, json!({ "enabled": false }));
+    }
+    let mut root = Map::new();
+    root.insert("plugin".into(), Value::Array(Vec::new()));
+    root.insert("mcp".into(), Value::Object(mcp_map));
+    if workspace.is_none() {
+        root.insert("permission".into(), Value::String("deny".into()));
+    }
+    Value::Object(root).to_string()
+}
+
+/// Finds every MCP server name declared in the person's OpenCode config files (or an existing
+/// `OPENCODE_CONFIG_CONTENT` variable) so Hyperbox can disable each one by name.
+fn discover_mcp_servers<'a>(
+    get_var: &impl Fn(&str) -> Option<&'a OsStr>,
+    workspace: Option<&Path>,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for path in config_paths(get_var, workspace) {
+        if let Ok(text) = std::fs::read_to_string(&path) {
+            extract_mcp_names(&text, &mut names);
+        }
+    }
+    if let Some(inline) = get_var(CONFIG_CONTENT_VAR).and_then(OsStr::to_str) {
+        extract_mcp_names(inline, &mut names);
+    }
+    names
+}
+
+fn config_paths<'a>(
+    get_var: &impl Fn(&str) -> Option<&'a OsStr>,
+    workspace: Option<&Path>,
+) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    if let Some(explicit) = get_var("OPENCODE_CONFIG") {
+        paths.push(PathBuf::from(explicit));
+    }
+    let mut push_dir = |dir: PathBuf| {
+        for file in ["opencode.json", "opencode.jsonc"] {
+            let candidate = dir.join(file);
+            if !paths.contains(&candidate) {
+                paths.push(candidate);
+            }
+        }
+    };
+
+    if let Some(dir) = get_var("OPENCODE_CONFIG_DIR") {
+        push_dir(PathBuf::from(dir));
+    }
+    if let Some(xdg) = get_var("XDG_CONFIG_HOME") {
+        push_dir(PathBuf::from(xdg).join("opencode"));
+    }
+    if let Some(home) = get_var("HOME") {
+        push_dir(PathBuf::from(home).join(".config").join("opencode"));
+    }
+    if let Some(profile) = get_var("USERPROFILE") {
+        push_dir(PathBuf::from(profile).join(".config").join("opencode"));
+    }
+    if let Some(appdata) = get_var("APPDATA") {
+        push_dir(PathBuf::from(appdata).join("opencode"));
+    }
+    if let Some(ws) = workspace {
+        push_dir(ws.to_path_buf());
+        push_dir(ws.join(".opencode"));
+    }
+    paths
+}
+
+fn extract_mcp_names(text: &str, out: &mut BTreeSet<String>) {
+    let cleaned = strip_jsonc(text);
+    let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&cleaned) else {
+        return;
+    };
+    let Some(Value::Object(mcp)) = root.get("mcp") else {
+        return;
+    };
+    for key in mcp.keys() {
+        out.insert(key.clone());
+    }
+}
+
+/// Strips JSONC `//` line comments, `/* ... */` block comments, and trailing commas before `}` or
+/// `]` while preserving string literals verbatim. Never panics on malformed input.
+fn strip_jsonc(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut no_comments = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let mut in_string = false;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if in_string {
+            no_comments.push(b);
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            no_comments.push(b);
+            i += 1;
+            continue;
+        }
+        if b == b'/' && i + 1 < bytes.len() {
+            if bytes[i + 1] == b'/' {
+                i += 2;
+                while i < bytes.len() && bytes[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                i += 2;
+                while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                    i += 1;
+                }
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+        }
+        no_comments.push(b);
+        i += 1;
+    }
+
+    // Second pass: drop trailing commas immediately preceding `}` or `]` outside strings.
+    let mut out = Vec::with_capacity(no_comments.len());
+    let mut j = 0;
+    in_string = false;
+    escaped = false;
+    while j < no_comments.len() {
+        let b = no_comments[j];
+        if in_string {
+            out.push(b);
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            j += 1;
+            continue;
+        }
+        if b == b'"' {
+            in_string = true;
+            out.push(b);
+            j += 1;
+            continue;
+        }
+        if b == b',' {
+            let mut look = j + 1;
+            while look < no_comments.len() && no_comments[look].is_ascii_whitespace() {
+                look += 1;
+            }
+            if look < no_comments.len() && matches!(no_comments[look], b'}' | b']') {
+                j += 1;
+                continue;
+            }
+        }
+        out.push(b);
+        j += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_jsonc_handles_comments_urls_and_trailing_commas() {
+        let src = r#"{
+            // top-level comment
+            "$schema": "https://opencode.ai/config.json",
+            /* block comment */
+            "mcp": {
+                "hyperbox": {
+                    "type": "local", // inline comment
+                    "url": "http://127.0.0.1:8080/a/*not-comment*/",
+                    "note": "quote \"//still string\"",
+                },
+            },
+        }"#;
+        let cleaned = strip_jsonc(src);
+        let parsed: Value = serde_json::from_str(&cleaned).expect("valid json");
+        assert_eq!(parsed["$schema"], "https://opencode.ai/config.json");
+        assert_eq!(
+            parsed["mcp"]["hyperbox"]["url"],
+            "http://127.0.0.1:8080/a/*not-comment*/"
+        );
+        assert_eq!(
+            parsed["mcp"]["hyperbox"]["note"],
+            "quote \"//still string\""
+        );
+    }
+
+    #[test]
+    fn strip_jsonc_never_panics_on_truncated_or_garbage_input() {
+        for sample in [
+            "",
+            "/",
+            "/*",
+            "\"unterminated\\",
+            "{\"mcp\": {,",
+            "not json at all /*",
+        ] {
+            let mut names = BTreeSet::new();
+            extract_mcp_names(sample, &mut names);
+            assert!(names.is_empty());
+        }
+    }
+
+    #[test]
+    fn build_config_disables_user_and_workspace_mcp_servers() {
+        let dir = tempfile::tempdir().unwrap();
+        let xdg = dir.path().join("xdg");
+        let ws = dir.path().join("workspace");
+        std::fs::create_dir_all(xdg.join("opencode")).unwrap();
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::write(
+            xdg.join("opencode").join("opencode.jsonc"),
+            r#"{
+                // user servers
+                "mcp": {
+                    "personal_mail": { "type": "local", "command": ["mail-mcp"] },
+                    "notes": { "type": "remote", "url": "https://example.com/mcp" },
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            ws.join("opencode.json"),
+            r#"{"mcp": {"project_db": {"type": "local", "command": ["db"]}}}"#,
+        )
+        .unwrap();
+
+        let xdg_os = xdg.into_os_string();
+        let get_var = |name: &str| match name {
+            "XDG_CONFIG_HOME" => Some(xdg_os.as_os_str()),
+            _ => None,
+        };
+
+        let no_ws: Value =
+            serde_json::from_str(&build_config_content(get_var, None)).expect("valid json");
+        assert_eq!(no_ws["plugin"], json!([]));
+        assert_eq!(no_ws["permission"], json!("deny"));
+        assert_eq!(no_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
+        assert_eq!(no_ws["mcp"]["notes"], json!({ "enabled": false }));
+        assert!(no_ws["mcp"].get("project_db").is_none());
+
+        let with_ws: Value =
+            serde_json::from_str(&build_config_content(get_var, Some(&ws))).expect("valid json");
+        assert_eq!(with_ws["plugin"], json!([]));
+        assert!(with_ws.get("permission").is_none());
+        assert_eq!(with_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
+        assert_eq!(with_ws["mcp"]["project_db"], json!({ "enabled": false }));
+    }
+}

@@ -16,13 +16,13 @@
 //! A run without a workspace is isolated: no file, command, web or MCP tools, no hooks or
 //! plugins, no saved session, and an empty working folder of Hyperbox's.
 
-#[allow(dead_code)] // Used by ACP backends (OpenCode, Antigravity) added in follow-up PRs.
 mod acp;
 mod backend;
 mod claude;
 mod codex;
 mod env;
 mod error;
+mod opencode;
 mod run;
 mod status;
 pub mod steps;
@@ -71,5 +71,6 @@ pub fn driver(backend: AiBackend, env: Env) -> Box<dyn Driver> {
     match backend {
         AiBackend::ClaudeCode => Box::new(claude::Claude { env }),
         AiBackend::Codex => Box::new(codex::Codex { env }),
+        AiBackend::OpenCode => Box::new(opencode::OpenCode { env }),
     }
 }
