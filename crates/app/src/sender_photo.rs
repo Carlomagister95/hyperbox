@@ -25,7 +25,7 @@ pub mod qobject {
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -47,21 +47,38 @@ pub(crate) fn logo_dev_token() -> Option<String> {
 
 // The process opens one profile. Creation and all disk and desktop contact access run off the GUI.
 static RESOLVER: OnceCell<Resolver> = OnceCell::const_new();
+// The demo can become a real profile in the same process, so it has its own.
+static DEMO_RESOLVER: OnceCell<Resolver> = OnceCell::const_new();
 
-async fn resolver(profile: &'static Path) -> std::io::Result<&'static Resolver> {
-    RESOLVER
-        .get_or_try_init(|| async move {
-            tokio::task::spawn_blocking(move || {
-                Resolver::new(
-                    &profile.join("cache/avatars"),
-                    Arc::new(DesktopContacts),
-                    logo_dev_token(),
-                )
-            })
-            .await
-            .map_err(std::io::Error::other)?
+/// Where the photos come from.
+enum Photos {
+    Profile {
+        data: &'static Path,
+        offline: bool,
+    },
+    /// Drawn faces only, in a temporary folder: the demo's senders are not real people, and the
+    /// person's address book stays out of it.
+    Demo(PathBuf),
+}
+
+async fn resolver(photos: Photos) -> std::io::Result<&'static Resolver> {
+    let cell = match photos {
+        Photos::Profile { .. } => &RESOLVER,
+        Photos::Demo(_) => &DEMO_RESOLVER,
+    };
+    cell.get_or_try_init(|| async move {
+        tokio::task::spawn_blocking(move || match photos {
+            Photos::Profile { data, .. } => Resolver::new(
+                &data.join("cache/avatars"),
+                Arc::new(DesktopContacts),
+                logo_dev_token(),
+            ),
+            Photos::Demo(dir) => Resolver::new(&dir.join("senders"), Arc::new(()), None),
         })
         .await
+        .map_err(std::io::Error::other)?
+    })
+    .await
 }
 
 #[derive(PartialEq, Eq)]
@@ -166,17 +183,22 @@ impl qobject::SenderPhoto {
             return;
         }
         let s = service();
-        let Some((profile, offline)) = s.avatar_profile() else {
-            return;
+        let faces = FaceStyle::parse(&self.faces.to_string());
+        let photos = match s.avatar_profile() {
+            Some((data, offline)) => Photos::Profile { data, offline },
+            None if s.is_demo() && faces.is_some() => Photos::Demo(s.avatar_dir()),
+            None => return,
         };
+        let demo = matches!(photos, Photos::Demo(_));
+        let offline = matches!(photos, Photos::Profile { offline: true, .. });
         let id = AccountId(self.account_id as i64);
         let Some(account) = s.account(id) else { return };
         let key = PhotoKey {
             account: account.address,
             email,
-            company_logos: self.company_logos,
-            gravatar: self.gravatar,
-            faces: FaceStyle::parse(&self.faces.to_string()),
+            company_logos: self.company_logos && !demo,
+            gravatar: self.gravatar && !demo,
+            faces,
         };
         if let Some(source) = RecentPhoto::get(&key) {
             self.show(source);
@@ -196,7 +218,7 @@ impl qobject::SenderPhoto {
                     offline: offline
                         || matches!(s.engine.states().get(&id), Some(AccountState::Offline(_))),
                 };
-                let png = resolver(profile)
+                let png = resolver(photos)
                     .await
                     .ok()?
                     .resolve(&key.account, &key.email, policy)
