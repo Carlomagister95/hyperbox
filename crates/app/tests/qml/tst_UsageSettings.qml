@@ -34,6 +34,9 @@ Item {
                   check(s.density === "compact" && s.layout === "classic" && s.mode === "system", "the look's defaults")
                   check(s.undo_send === Theme.timing.durationUndoSend / 1000 && s.default_reply === "reply" && s.plain_text === false, "compose's defaults")
                   check(s.remote_images === false && s.check_updates === true && s.prepared_pages === 2, "the other defaults")
+                  check(s.search_on_server === true, "server search defaults on")
+                  usage.advanced.setValue("searchOnServer", false)
+                  check(usage.read().search_on_server === false, "server search is off")
                   check(s.ai === false && s.ai_backend === "auto", "AI is off by default, got " + s.ai + " " + s.ai_backend)
                   check(s.ai_model === "default", "the backend's own model by default, got " + s.ai_model)
                   // A switch is a bool and a count a number: never a stored string.
