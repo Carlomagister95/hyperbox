@@ -48,6 +48,9 @@ MACOS = sys.platform == "darwin"
 
 # Lines that are not test failures; the same lists as crates/app/tests/qml.rs.
 NOT_FAILURES = (
+    # Qt still built an item in the background (an asynchronous Loader) when the test ended and
+    # its window went. A slow machine builds longer; the app drops the item in the same way.
+    "Object or context destroyed during incubation",
     "This plugin does not support createPlatformVulkanInstance",
     "QVulkanInstance: Failed to initialize Vulkan",
     "GBM is not supported with the current configuration and Vulkan is not available. Fallback to software rendering.",
