@@ -4,6 +4,13 @@ use std::path::PathBuf;
 
 use crate::backend::AiBackend;
 
+/// One model option reported by an ACP backend's session setup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModelOption {
+    pub id: Option<String>,
+    pub name: String,
+}
+
 /// What Settings › AI shows for one backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackendStatus {
@@ -11,6 +18,8 @@ pub struct BackendStatus {
     /// `None` when Hyperbox cannot find the backend.
     pub install: Option<Install>,
     pub signed_in: SignIn,
+    /// Models discovered dynamically from the backend (empty when the backend uses static choices).
+    pub models: Vec<ModelOption>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +44,7 @@ impl BackendStatus {
             backend,
             install: None,
             signed_in: SignIn::Unknown,
+            models: Vec::new(),
         }
     }
 
@@ -48,7 +58,14 @@ impl BackendStatus {
             backend,
             install: Some(Install { path, version }),
             signed_in,
+            models: Vec::new(),
         }
+    }
+
+    #[allow(dead_code)] // Used by ACP backends added in follow-up PRs.
+    pub(crate) fn with_models(mut self, models: Vec<ModelOption>) -> Self {
+        self.models = models;
+        self
     }
 
     /// Installed and signed in: Hyperbox can run tasks with it.

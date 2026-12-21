@@ -11,7 +11,7 @@ use crate::backend::AiBackend;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
-    Dialect, End, Event, Finish, Launch, RetryReason, Run, drive, prepare, progress, run_short,
+    Dialect, End, Event, Launch, RetryReason, Run, drive, prepare, progress, run_short, shorten,
 };
 use crate::status::{BackendStatus, SignIn, parse_version};
 use crate::task::{Answer, Task, check_answer};
@@ -76,14 +76,9 @@ impl Driver for Codex {
                 vars: prepared.vars,
             };
             let dialect = Box::new(CodexDialect::default());
-            match drive(launch, dialect, &task, deadline, &stop, &events).await {
-                Ok((value, model)) => {
-                    check_answer(&task.schema, &value).map_err(AiError::InvalidAnswer)?;
-                    Ok(Answer { value, model })
-                }
-                Err(Finish::Error(error)) => Err(error),
-                Err(Finish::RetryWithoutStrictMcp) => Err(AiError::Failed(FailKind::ToolError)),
-            }
+            let (value, model) = drive(launch, dialect, &task, deadline, &stop, &events).await?;
+            check_answer(&task.schema, &value).map_err(AiError::InvalidAnswer)?;
+            Ok(Answer { value, model })
         })
     }
 }
@@ -204,7 +199,7 @@ impl Dialect for CodexDialect {
                 let text = |k: &str| {
                     item.and_then(|i| i.get(k))
                         .and_then(Value::as_str)
-                        .map(crate::claude::shorten)
+                        .map(shorten)
                         .unwrap_or_default()
                 };
                 match kind {
@@ -243,7 +238,7 @@ impl Dialect for CodexDialect {
                             .unwrap_or_default();
                         events.push(Event::ToolDone {
                             ok,
-                            output: crate::claude::shorten(output),
+                            output: shorten(output),
                         });
                     }
                     _ => events.push(Event::Activity),
@@ -277,12 +272,11 @@ impl Dialect for CodexDialect {
         }
     }
 
-    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), Finish> {
+    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), AiError> {
         if let Some(failure) = &self.failed {
             return Err(classify_text(failure)
                 .or_else(|| self.last_error.as_deref().and_then(classify_text))
-                .unwrap_or(AiError::Failed(FailKind::ToolError))
-                .into());
+                .unwrap_or(AiError::Failed(FailKind::ToolError)));
         }
         if self.completed || self.message.is_some() {
             // With --output-schema the last message is the JSON answer; words are a refusal.
@@ -292,7 +286,7 @@ impl Dialect for CodexDialect {
                 .and_then(|m| serde_json::from_str::<Value>(m.trim()).ok())
             {
                 Some(value) => Ok((value, None)),
-                None => Err(AiError::NoAnswer.into()),
+                None => Err(AiError::NoAnswer),
             };
         }
         let error = classify_text(end.stderr)
@@ -301,7 +295,7 @@ impl Dialect for CodexDialect {
                 Some(status) if status.success() => FailKind::BadOutput,
                 _ => FailKind::ToolError,
             }));
-        Err(error.into())
+        Err(error)
     }
 }
 
@@ -362,15 +356,9 @@ mod tests {
             json!({"type": "item.completed", "item": {"id": "i1", "type": "agent_message", "text": "I can't help with that."}}),
             json!({"type": "turn.completed", "usage": {}}),
         ]);
-        assert_eq!(
-            dialect.finish(end(0, "")),
-            Err(Finish::Error(AiError::NoAnswer))
-        );
+        assert_eq!(dialect.finish(end(0, "")), Err(AiError::NoAnswer));
         let (dialect, _) = feed(&[json!({"type": "turn.completed", "usage": {}})]);
-        assert_eq!(
-            dialect.finish(end(0, "")),
-            Err(Finish::Error(AiError::NoAnswer))
-        );
+        assert_eq!(dialect.finish(end(0, "")), Err(AiError::NoAnswer));
     }
 
     #[test]
@@ -391,22 +379,19 @@ mod tests {
         );
         assert_eq!(
             dialect.finish(end(1, "")),
-            Err(Finish::Error(AiError::RateLimited { retry_after: None }))
+            Err(AiError::RateLimited { retry_after: None })
         );
         let (dialect, _) = feed(&[
             json!({"type": "turn.failed", "error": {"message": "Your access token could not be refreshed"}}),
         ]);
-        assert_eq!(
-            dialect.finish(end(1, "")),
-            Err(Finish::Error(AiError::NotSignedIn))
-        );
+        assert_eq!(dialect.finish(end(1, "")), Err(AiError::NotSignedIn));
         let (dialect, _) = feed(&[]);
         assert_eq!(
             dialect.finish(end(
                 2,
                 "error: unexpected argument '--ignore-user-config' found"
             )),
-            Err(Finish::Error(AiError::Failed(FailKind::Outdated)))
+            Err(AiError::Failed(FailKind::Outdated))
         );
     }
 

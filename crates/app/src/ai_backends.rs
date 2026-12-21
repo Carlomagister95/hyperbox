@@ -97,11 +97,19 @@ fn tools_value(statuses: &[BackendStatus]) -> Value {
                     .and_then(|s| s.install.as_ref())
                     .and_then(|i| i.version.clone())
                     .unwrap_or_default();
-                let models: Vec<Value> = backend
-                    .models()
-                    .iter()
-                    .map(|m| json!({ "id": m.id.unwrap_or(""), "name": m.name }))
-                    .collect();
+                let models: Vec<Value> =
+                    if let Some(dynamic) = status.map(|s| &s.models).filter(|m| !m.is_empty()) {
+                        dynamic
+                            .iter()
+                            .map(|m| json!({ "id": m.id.as_deref().unwrap_or(""), "name": m.name }))
+                            .collect()
+                    } else {
+                        backend
+                            .models()
+                            .iter()
+                            .map(|m| json!({ "id": m.id.unwrap_or(""), "name": m.name }))
+                            .collect()
+                    };
                 json!({
                     "id": backend.id(),
                     "name": backend.name(),
@@ -207,7 +215,7 @@ impl qobject::AiBackends {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hyperbox_ai::Install;
+    use hyperbox_ai::{Install, ModelOption};
 
     fn status(backend: AiBackend, installed: bool, signed_in: SignIn) -> BackendStatus {
         BackendStatus {
@@ -217,6 +225,7 @@ mod tests {
                 version: Some("1.2.3".into()),
             }),
             signed_in,
+            models: Vec::new(),
         }
     }
 
@@ -258,5 +267,26 @@ mod tests {
         }
         // No path of the person's reaches the page.
         assert!(!value.to_string().contains("/opt/fake"));
+    }
+
+    #[test]
+    fn dynamic_status_models_override_static_defaults() {
+        let mut s = status(AiBackend::Codex, true, SignIn::Yes);
+        s.models = vec![
+            ModelOption {
+                id: None,
+                name: "Default".into(),
+            },
+            ModelOption {
+                id: Some("dyn-model".into()),
+                name: "Dynamic Model".into(),
+            },
+        ];
+        let value = tools_value(&[s]);
+        let backends = value.as_array().unwrap();
+        let codex = &backends[1];
+        assert_eq!(codex["models"][0]["id"], "");
+        assert_eq!(codex["models"][1]["id"], "dyn-model");
+        assert_eq!(codex["models"][1]["name"], "Dynamic Model");
     }
 }

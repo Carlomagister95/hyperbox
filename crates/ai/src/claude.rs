@@ -1,6 +1,8 @@
 //! Claude Code: `claude -p` with `--output-format stream-json`.
 
 use std::ffi::OsString;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde_json::Value;
@@ -10,7 +12,7 @@ use crate::backend::AiBackend;
 use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
-    Dialect, End, Event, Finish, Launch, RetryReason, Run, drive, prepare, progress, run_short,
+    Dialect, End, Event, Launch, RetryReason, Run, drive, prepare, progress, run_short, shorten,
 };
 use crate::status::{BackendStatus, SignIn, parse_version};
 use crate::task::{Answer, Task, check_answer};
@@ -40,6 +42,7 @@ impl Driver for Claude {
             progress(&events, Event::Started);
             let mut strict_mcp = true;
             loop {
+                let retry_without_strict_mcp = Arc::new(AtomicBool::new(false));
                 let launch = Launch {
                     backend: AiBackend::ClaudeCode,
                     program: prepared.program.clone(),
@@ -48,20 +51,22 @@ impl Driver for Claude {
                     cwd: prepared.cwd.clone(),
                     vars: prepared.vars.clone(),
                 };
-                let dialect = Box::new(ClaudeDialect::default());
+                let dialect = Box::new(ClaudeDialect {
+                    retry_without_strict_mcp: Arc::clone(&retry_without_strict_mcp),
+                    ..ClaudeDialect::default()
+                });
                 match drive(launch, dialect, &task, deadline, &stop, &events).await {
                     Ok((value, model)) => {
                         check_answer(&task.schema, &value).map_err(AiError::InvalidAnswer)?;
                         return Ok(Answer { value, model });
                     }
-                    Err(Finish::RetryWithoutStrictMcp) if strict_mcp => {
+                    Err(_error)
+                        if strict_mcp && retry_without_strict_mcp.load(Ordering::Acquire) =>
+                    {
                         log::info!("ai: claude: managed MCP config; running with MCP tools denied");
                         strict_mcp = false;
                     }
-                    Err(Finish::RetryWithoutStrictMcp) => {
-                        return Err(AiError::Failed(FailKind::ToolError));
-                    }
-                    Err(Finish::Error(error)) => return Err(error),
+                    Err(error) => return Err(error),
                 }
             }
         })
@@ -89,16 +94,6 @@ fn tool_detail(input: Option<&Value>) -> String {
         .find_map(|k| input.get(*k).and_then(Value::as_str))
         .map(shorten)
         .unwrap_or_default()
-}
-
-/// One line of at most 300 characters.
-pub(crate) fn shorten(text: &str) -> String {
-    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 300 {
-        line.chars().take(299).chain(['…']).collect()
-    } else {
-        line
-    }
 }
 
 /// The command line. Every flag that keeps the run away from the person's files, commands,
@@ -194,6 +189,7 @@ pub(crate) struct ClaudeDialect {
     /// The error category and delay of the last `api_retry`.
     last_retry: Option<(String, Option<Duration>)>,
     idle_extension: Option<Duration>,
+    retry_without_strict_mcp: Arc<AtomicBool>,
 }
 
 impl Dialect for ClaudeDialect {
@@ -288,7 +284,7 @@ impl Dialect for ClaudeDialect {
         self.idle_extension.take()
     }
 
-    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), Finish> {
+    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), AiError> {
         let retry_error = || {
             self.last_retry
                 .as_ref()
@@ -300,7 +296,7 @@ impl Dialect for ClaudeDialect {
                 .to_ascii_lowercase()
                 .contains(MANAGED_MCP_REFUSAL)
             {
-                return Err(Finish::RetryWithoutStrictMcp);
+                self.retry_without_strict_mcp.store(true, Ordering::Release);
             }
             let error = classify_text(end.stderr)
                 .or_else(retry_error)
@@ -308,7 +304,7 @@ impl Dialect for ClaudeDialect {
                     Some(status) if status.success() => FailKind::BadOutput,
                     _ => FailKind::ToolError,
                 }));
-            return Err(error.into());
+            return Err(error);
         };
         let subtype = result.get("subtype").and_then(Value::as_str).unwrap_or("");
         let is_error = result
@@ -319,11 +315,11 @@ impl Dialect for ClaudeDialect {
             return match result.get("structured_output") {
                 Some(value) if !value.is_null() => Ok((value.clone(), self.model.clone())),
                 // The model answered in words, or refused.
-                _ => Err(AiError::NoAnswer.into()),
+                _ => Err(AiError::NoAnswer),
             };
         }
         if subtype == "error_max_structured_output_retries" {
-            return Err(AiError::NoAnswer.into());
+            return Err(AiError::NoAnswer);
         }
         let delay = self.last_retry.as_ref().and_then(|(_, d)| *d);
         let by_status = match result.get("api_error_status").and_then(Value::as_u64) {
@@ -344,13 +340,12 @@ impl Dialect for ClaudeDialect {
             }
         }
         if text.to_ascii_lowercase().contains(MANAGED_MCP_REFUSAL) {
-            return Err(Finish::RetryWithoutStrictMcp);
+            self.retry_without_strict_mcp.store(true, Ordering::Release);
         }
         Err(by_status
             .or_else(|| classify_text(&text))
             .or_else(retry_error)
-            .unwrap_or(AiError::Failed(FailKind::ToolError))
-            .into())
+            .unwrap_or(AiError::Failed(FailKind::ToolError)))
     }
 }
 
@@ -427,17 +422,11 @@ mod tests {
         let (dialect, _) = feed(&[
             json!({"type": "result", "subtype": "success", "is_error": false, "result": "I cannot help with that."}),
         ]);
-        assert_eq!(
-            dialect.finish(end(0, "")),
-            Err(Finish::Error(AiError::NoAnswer))
-        );
+        assert_eq!(dialect.finish(end(0, "")), Err(AiError::NoAnswer));
         let (dialect, _) = feed(&[
             json!({"type": "result", "subtype": "error_max_structured_output_retries", "is_error": true}),
         ]);
-        assert_eq!(
-            dialect.finish(end(1, "")),
-            Err(Finish::Error(AiError::NoAnswer))
-        );
+        assert_eq!(dialect.finish(end(1, "")), Err(AiError::NoAnswer));
     }
 
     #[test]
@@ -462,9 +451,9 @@ mod tests {
         );
         assert_eq!(
             dialect.finish(end(1, "")),
-            Err(Finish::Error(AiError::RateLimited {
+            Err(AiError::RateLimited {
                 retry_after: Some(Duration::from_secs(4))
-            }))
+            })
         );
     }
 
@@ -473,10 +462,7 @@ mod tests {
         let (dialect, _) = feed(&[
             json!({"type": "result", "subtype": "success", "is_error": true, "result": "Not logged in · Please run /login"}),
         ]);
-        assert_eq!(
-            dialect.finish(end(1, "")),
-            Err(Finish::Error(AiError::NotSignedIn))
-        );
+        assert_eq!(dialect.finish(end(1, "")), Err(AiError::NotSignedIn));
     }
 
     #[test]
@@ -484,20 +470,22 @@ mod tests {
         let (dialect, _) = feed(&[]);
         assert_eq!(
             dialect.finish(end(1, "error: unknown option '--no-session-persistence'")),
-            Err(Finish::Error(AiError::Failed(FailKind::Outdated)))
+            Err(AiError::Failed(FailKind::Outdated))
         );
-        let (dialect, _) = feed(&[]);
-        assert_eq!(
-            dialect.finish(end(
-                1,
-                "Error: You cannot use --strict-mcp-config when an enterprise MCP config is present"
-            )),
-            Err(Finish::RetryWithoutStrictMcp)
-        );
+        let flag = Arc::new(AtomicBool::new(false));
+        let dialect = Box::new(ClaudeDialect {
+            retry_without_strict_mcp: Arc::clone(&flag),
+            ..ClaudeDialect::default()
+        });
+        let _ = dialect.finish(end(
+            1,
+            "Error: You cannot use --strict-mcp-config when an enterprise MCP config is present",
+        ));
+        assert!(flag.load(Ordering::Acquire));
         let (dialect, _) = feed(&[]);
         assert_eq!(
             dialect.finish(end(0, "")),
-            Err(Finish::Error(AiError::Failed(FailKind::BadOutput)))
+            Err(AiError::Failed(FailKind::BadOutput))
         );
     }
 
@@ -576,6 +564,5 @@ mod tests {
             ok: false,
             output: "curl: (22) 404".into()
         }));
-        assert_eq!(shorten(&"x".repeat(500)).chars().count(), 300);
     }
 }
