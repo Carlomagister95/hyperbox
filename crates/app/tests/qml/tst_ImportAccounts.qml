@@ -283,7 +283,9 @@ Item {
                   click(flow.primaryButton)
               } },
             // The person does not allow Hyperbox in Google's page, and takes an app password.
-            { what: "Google: not allowed", until: () => flow.step === "google",
+            // The demo's own refusal comes from another thread: this answer waits for it, else it
+            // would replace the page.
+            { what: "Google: not allowed", until: () => flow.step === "google" && flow.googleError !== null,
               then: () => MailService.googleSignIn(-1, "denied", "You did not allow Hyperbox to read your mail.", "", "") },
             { what: "the refusal page offers an app password, and Skip",
               until: () => flow.settled && flow.googleError !== null && flow.appPasswordButton && flow.appPasswordButton.visible,
