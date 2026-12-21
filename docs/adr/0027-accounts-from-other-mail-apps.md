@@ -86,6 +86,8 @@ The bridge and the UI name no client: they show `App.id` and `App.name`.
 | KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none | none | none |
 | Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none | none | none |
 | Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` | none | none |
+| Outlook | none | none | none | none | `HKCU\Software\Microsoft\Office\16.0\Outlook\Profiles`<br>`HKCU\Software\Microsoft\Office\15.0\Outlook\Profiles` | none |
+| eM Client | none | none | none | none | `%APPDATA%\eM Client` | none |
 <!-- support-matrix:end -->
 
 Not in the matrix, because the install does not exist (checked 2026-12-09): a Snap of Betterbird, SeaMonkey, Geary, Evolution, KMail or Kontact, or Claws Mail (only `claws-mail-moon127`, an old 3.19.1 build of one person); a Flatpak of SeaMonkey, or of KMail on its own (`org.kde.kmail2` is not on Flathub; KMail is in `org.kde.kontact`); Geary, Evolution and KMail on macOS.

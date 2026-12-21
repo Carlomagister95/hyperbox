@@ -8,7 +8,8 @@ use std::path::Path;
 
 /// The folder that stands for `HKEY_CURRENT_USER` in a live location's path.
 pub(crate) const LIVE_ROOT: &str = "HKEY_CURRENT_USER";
-/// The export of a key, in the key's folder ([`Registry::Exports`](crate::Registry)).
+/// The export of a key, in the key's folder ([`Registry::Exports`](crate::Registry)): the keys
+/// below it are in the same file.
 pub(crate) const EXPORT: &str = "key.reg";
 
 /// The most keys a tree holds, the most values of a key, the longest value and the deepest key
@@ -131,38 +132,77 @@ impl RegTree {
         self.value(path, name).and_then(Value::number)
     }
 
-    /// Adds a key below the root, within the limits. `false` when the tree is full.
+    /// Adds a key below the root and its parent keys, within the limits: an export lists only
+    /// the keys that hold values or have none below them, the registry has every parent too.
+    /// `false` when the tree is full.
     fn add(&mut self, path: String) -> bool {
-        let lower = path.to_ascii_lowercase();
-        if self.keys.contains_key(&lower) {
-            return true;
-        }
-        if self.keys.len() >= MAX_KEYS || path.split('\\').count() > MAX_DEPTH {
+        if path.split('\\').count() > MAX_DEPTH {
             return false;
         }
-        self.keys.insert(
-            lower,
-            Key {
-                path,
-                values: Vec::new(),
-            },
-        );
-        true
-    }
-
-    fn set(&mut self, path: &str, name: String, value: Value) {
-        if let Some(key) = self.keys.get_mut(&path.to_ascii_lowercase())
-            && key.values.len() < MAX_VALUES
-            && !key.values.iter().any(|(n, _)| n.eq_ignore_ascii_case(&name))
-        {
-            key.values.push((name, value));
+        let mut end = 0;
+        loop {
+            let part = path[end..].find('\\').map_or(path.len(), |at| end + at);
+            let lower = path[..part].to_ascii_lowercase();
+            if !self.keys.contains_key(&lower) {
+                if self.keys.len() >= MAX_KEYS {
+                    return false;
+                }
+                let key = Key {
+                    path: path[..part].to_owned(),
+                    values: Vec::new(),
+                };
+                self.keys.insert(lower, key);
+            }
+            if part == path.len() {
+                return true;
+            }
+            end = part + 1;
         }
     }
 
-    /// The key `HKEY_CURRENT_USER\<root>` and the keys below it, from an export that
-    /// `reg export` wrote (UTF-16 with a byte order mark, or `REGEDIT4` text). `None` when the
-    /// export does not hold the key.
-    pub(crate) fn parse(bytes: &[u8], root: &str) -> Option<RegTree> {
+    /// Sets a value of a key that is in the tree. Values are kept by name, as the registry
+    /// has no order for them.
+    fn set(&mut self, path: &str, name: String, value: Value) {
+        let Some(key) = self.keys.get_mut(&path.to_ascii_lowercase()) else {
+            return;
+        };
+        let lower = name.to_ascii_lowercase();
+        if let Err(at) = key
+            .values
+            .binary_search_by(|(n, _)| n.to_ascii_lowercase().cmp(&lower))
+            && key.values.len() < MAX_VALUES
+        {
+            key.values.insert(at, (name, value));
+        }
+    }
+
+    /// The keys below `path`, with `path` as their root; `None` when there is no such key.
+    pub(crate) fn subtree(&self, path: &str) -> Option<RegTree> {
+        if path.is_empty() {
+            return Some(self.clone());
+        }
+        let lower = path.to_ascii_lowercase();
+        let prefix = format!("{lower}\\");
+        let keys: BTreeMap<String, Key> = self
+            .keys
+            .iter()
+            .filter_map(|(k, key)| {
+                let rest = if *k == lower {
+                    ""
+                } else {
+                    k.strip_prefix(&prefix)?
+                };
+                let path = key.path[key.path.len() - rest.len()..].to_owned();
+                Some((rest.to_owned(), Key { path, ..key.clone() }))
+            })
+            .collect();
+        (!keys.is_empty()).then_some(RegTree { keys })
+    }
+
+    /// The key that an export holds, and the keys below it, from what `reg export` wrote
+    /// (UTF-16 with a byte order mark, or `REGEDIT4` text). An export starts with the key it
+    /// exports: that first key is the root. `None` when the bytes are no export.
+    pub(crate) fn parse(bytes: &[u8]) -> Option<RegTree> {
         let text = decode(bytes);
         let mut lines = logical_lines(&text);
         let header = lines.find(|l| !l.trim().is_empty())?;
@@ -170,9 +210,8 @@ impl RegTree {
         if header != "Windows Registry Editor Version 5.00" && header != "REGEDIT4" {
             return None;
         }
-        let prefix = format!("{LIVE_ROOT}\\{root}").to_ascii_lowercase();
+        let mut prefix: Option<String> = None;
         let mut tree = RegTree::default();
-        let mut found = false;
         // The key that the next values belong to: below the root, else none.
         let mut current: Option<String> = None;
         for line in lines {
@@ -181,9 +220,9 @@ impl RegTree {
                 continue;
             }
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-                current = below(name, &prefix);
+                let root = prefix.get_or_insert_with(|| name.to_ascii_lowercase());
+                current = below(name, root);
                 if let Some(path) = &current {
-                    found = true;
                     if !tree.add(path.clone()) {
                         current = None;
                     }
@@ -196,12 +235,12 @@ impl RegTree {
                 tree.set(path, name, value);
             }
         }
-        found.then_some(tree)
+        (!tree.keys.is_empty()).then_some(tree)
     }
 }
 
 /// A key's path below the root, or `None` for a key outside it or a key that the export
-/// deletes (`[-…]`). `prefix` is `HKEY_CURRENT_USER\<root>` in ASCII lower case.
+/// deletes (`[-…]`). `prefix` is the root key's name in ASCII lower case.
 fn below(name: &str, prefix: &str) -> Option<String> {
     let head = name.get(..prefix.len())?;
     if !head.eq_ignore_ascii_case(prefix) {
@@ -451,7 +490,7 @@ mod tests {
 
     #[test]
     fn an_export_reads_as_the_key_and_its_values() {
-        let tree = RegTree::parse(&utf16_export(EXPORT_TEXT), "Software\\Microsoft\\Office").unwrap();
+        let tree = RegTree::parse(&utf16_export(EXPORT_TEXT)).unwrap();
         let work = "16.0\\Outlook\\Profiles\\Work";
         assert_eq!(tree.keys(""), ["16.0"]);
         assert_eq!(tree.keys("16.0\\OUTLOOK\\profiles"), ["Work"]);
@@ -462,21 +501,26 @@ mod tests {
         assert_eq!(tree.value(work, "Gone"), None);
         // A key outside the root is not in the tree.
         assert_eq!(tree.text("..\\Other", "Name"), None);
-        assert!(RegTree::parse(&utf16_export(EXPORT_TEXT), "Software\\Nothing").is_none());
+        // A subtree: the key below, as its own root.
+        let profiles = tree.subtree("16.0\\Outlook\\PROFILES").unwrap();
+        assert_eq!(profiles.keys(""), ["Work"]);
+        assert_eq!(profiles.number("work", "Port"), Some(993));
+        assert!(tree.subtree("16.0\\Nothing").is_none());
     }
 
     #[test]
     fn regedit4_text_reads_too() {
         let text = EXPORT_TEXT.replace("Windows Registry Editor Version 5.00", "REGEDIT4");
-        let tree = RegTree::parse(text.as_bytes(), "Software\\Microsoft\\Office").unwrap();
+        let tree = RegTree::parse(text.as_bytes()).unwrap();
         assert_eq!(tree.number("16.0\\Outlook\\Profiles\\Work", "port"), Some(993));
     }
 
     #[test]
     fn a_file_that_is_no_export_gives_nothing() {
-        assert!(RegTree::parse(b"", "Software").is_none());
-        assert!(RegTree::parse(b"[HKEY_CURRENT_USER\\Software]\n", "Software").is_none());
-        assert!(RegTree::parse(&[0xff, 0xfe, 0x00], "Software").is_none());
+        assert!(RegTree::parse(b"").is_none());
+        assert!(RegTree::parse(b"[HKEY_CURRENT_USER\\Software]\n").is_none());
+        assert!(RegTree::parse(&[0xff, 0xfe, 0x00]).is_none());
+        assert!(RegTree::parse(b"REGEDIT4\n\n\"a\"=dword:1\n").is_none());
     }
 
     #[test]
@@ -497,15 +541,40 @@ mod tests {
         }
     }
 
+    /// The live registry reads as its export does. Ignored: it writes a key to this user's
+    /// registry (and removes it). Run it once by hand on Windows:
+    /// `cargo test -p hyperbox-migrate live -- --ignored`.
+    #[test]
+    #[cfg(windows)]
+    #[ignore]
+    fn the_live_registry_reads_as_its_export() {
+        let root = "Software\\HyperboxMigrateTest";
+        // Only keys under the test key: the sample's key outside the root stays out.
+        let (inside, _) = EXPORT_TEXT
+            .split_once("[HKEY_CURRENT_USER\\Software\\Other]")
+            .unwrap();
+        let export = inside.replace("Software\\Microsoft\\Office", root);
+        let file = std::env::temp_dir().join("hyperbox-migrate-test.reg");
+        std::fs::write(&file, utf16_export(&export)).unwrap();
+        let reg = |args: &[&str]| std::process::Command::new("reg").args(args).status().unwrap();
+        assert!(reg(&["import", file.to_str().unwrap()]).success());
+        let live = live(root);
+        let exported = RegTree::parse(&utf16_export(&export));
+        reg(&["delete", &format!("HKCU\\{root}"), "/f"]);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(live, exported);
+        assert!(live.is_some());
+    }
+
     #[test]
     fn the_tree_keeps_its_limits() {
-        let mut text = String::from("REGEDIT4\n");
+        let mut text = String::from("REGEDIT4\n[HKEY_CURRENT_USER\\Software]\n");
         for i in 0..MAX_KEYS + 10 {
             text.push_str(&format!("[HKEY_CURRENT_USER\\Software\\k{i}]\n\"v\"=dword:1\n"));
         }
         let deep = (0..MAX_DEPTH + 2).map(|i| format!("d{i}")).collect::<Vec<_>>().join("\\");
         text.push_str(&format!("[HKEY_CURRENT_USER\\Software\\{deep}]\n"));
-        let tree = RegTree::parse(text.as_bytes(), "Software").unwrap();
+        let tree = RegTree::parse(text.as_bytes()).unwrap();
         assert_eq!(tree.keys.len(), MAX_KEYS);
     }
 }

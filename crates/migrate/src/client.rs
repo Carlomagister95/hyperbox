@@ -183,16 +183,19 @@ impl<'a> Files<'a> {
         }
     }
 
-    /// The registry key of a [`Base::Registry`] location's folder (`dir`, or a key under it),
-    /// with its keys and values below it, within the limits of [`RegTree`]. `None` when the key
+    /// The registry key at `dir` (a [`Base::Registry`] location's folder, or a key below it),
+    /// with the keys and values below it, within the limits of [`RegTree`]. `None` when the key
     /// is not there. An export that does not read is a problem, as a config file is.
     pub(crate) fn registry(&mut self, dir: &Path) -> Option<RegTree> {
         match self.roots.registry.clone() {
-            Registry::Exports(base) => {
-                dir.strip_prefix(&base).ok()?;
-                let bytes = self.read(&dir.join(registry::EXPORT))?;
-                RegTree::parse(&bytes, &registry::key_of(dir.strip_prefix(&base).ok()?))
-            }
+            // The nearest export at or above `dir` holds it.
+            Registry::Exports(base) => dir
+                .ancestors()
+                .take_while(|folder| folder.starts_with(&base) && *folder != base)
+                .find_map(|folder| {
+                    let tree = RegTree::parse(&self.read(&folder.join(registry::EXPORT))?)?;
+                    tree.subtree(&registry::key_of(dir.strip_prefix(folder).ok()?))
+                }),
             Registry::Live => registry::live(&registry::key_of(
                 dir.strip_prefix(registry::LIVE_ROOT).ok()?,
             )),
@@ -222,14 +225,13 @@ impl<'a> Files<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::unreadable_part;
 
     /// A folder that does not open is the problem, not each file in it; a file that fails for
     /// its own sake (a name too long) is the problem itself, not the folder it is in.
     #[test]
-    #[cfg(unix)]
     fn the_part_that_does_not_read() {
         let home = tempfile::tempdir().unwrap();
         let looping = home.path().join("loop");
