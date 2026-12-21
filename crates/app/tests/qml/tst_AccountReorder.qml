@@ -112,6 +112,10 @@ Item {
               then: () => {
                   const handles = test.dragHandles()
                   check(handles.length === test.initialIds.length, "one drag handle per account, got " + handles.length)
+                  check(handles[0].width === handles[0].implicitWidth && handles[0].height === handles[0].implicitHeight,
+                      "drag handle uses its implicit size, got " + handles[0].width + "x" + handles[0].height)
+                  check(handles[0].parent.width === handles[0].width && handles[0].parent.height === handles[0].height,
+                      "SettingRow handleSlot matches drag handle size without drift")
                   // Clicking the drag handle without moving must not open the account page.
                   test.click(handles[0])
                   // Pressing Return or Space on a focused drag handle must not open the account page either.

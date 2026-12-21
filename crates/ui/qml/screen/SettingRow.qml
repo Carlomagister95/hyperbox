@@ -39,7 +39,6 @@ Item {
     property int dropEdge: 0
     property alias leading: lead.data
     property int leadingSize: 32
-    property int handleSize: 24
     property alias details: detailsSlot.data
     property alias tags: tagsSlot.data
     readonly property alias hovered: hover.hovered
@@ -52,7 +51,7 @@ Item {
 
     readonly property int leftPad: root.dragHandleVisible ? 8 : 16
     readonly property int rightPad: 16
-    readonly property int handleWidth: root.dragHandleVisible ? root.handleSize + 6 : 0
+    readonly property int handleWidth: root.dragHandleVisible && handleSlot.implicitWidth > 0 ? handleSlot.implicitWidth + 6 : 0
     readonly property int leadWidth: lead.children.length > 0 ? leadingSize + 12 : 0
 
     signal clicked()
@@ -118,11 +117,10 @@ Item {
         height: root.height - noteBox.height
         spacing: 12
 
-        Item {
+        RowLayout {
             id: handleSlot
-            visible: root.dragHandleVisible
-            Layout.preferredWidth: visible ? root.handleSize : 0
-            Layout.preferredHeight: visible ? 32 : 0
+            visible: root.dragHandleVisible && children.length > 0
+            spacing: 0
             Layout.rightMargin: visible ? -6 : 0
             Layout.alignment: root.stacked ? Qt.AlignTop : Qt.AlignVCenter
             Layout.topMargin: root.stacked ? 4 : 0
