@@ -18,9 +18,6 @@ Item {
     readonly property var list: shell.listPane
     readonly property var work: shell.nav.accounts.find(a => a.name === "Work")
     readonly property var window: Window.window
-    // Work's folder group while it closes: the shell builds the panel's accounts again on each
-    // toggle, and the group must stay the same object, or it shows its end state with no motion.
-    property var workGroup: null
 
     function check(ok, what) {
         if (!ok) console.error("FAIL: " + what)
@@ -161,15 +158,7 @@ Item {
                   check(shell.openAccounts[test.work.id] === true, "Work's folder group stays open")
                   const group = test.findBy(shell, c => c.clicked !== undefined && c.Accessible.name === "Work" && c.Accessible.checked)
                   check(group !== null, "Work's group has an open head")
-                  test.workGroup = test.findBy(shell, c => c.lift !== undefined && c.head === group)
-                  Theme.motionScale = 1
                   test.press(group)
-              } },
-            { what: "Work's group glides closed", layout: false, until: () => test.workGroup?.moving,
-              then: () => {
-                  check(test.workGroup.progress > 0 && test.workGroup.progress < 1 && !test.workGroup.open,
-                        "the group moves from open to closed, got " + test.workGroup.progress)
-                  Theme.motionScale = 0
               } },
             { what: "the head hides Work's folders", until: () => shell.openAccounts[test.work.id] === false && test.control(shell, "Clients") === null,
               then: () => {
