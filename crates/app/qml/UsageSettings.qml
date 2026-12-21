@@ -114,6 +114,7 @@ QtObject {
         s.remote_image_senders = size(jsonOf(privacy, "imagesFrom", []))
         s.gravatar = flag(privacy, "gravatar", false)
         s.company_logos = flag(privacy, "companyLogos", false)
+        s.sender_faces = text(privacy, "senderFaces", "initials").replace("-neutral", "").replace("-", "_")
         // AI
         s.ai = flag(ai, "enabled", false)
         s.ai_backend = text(ai, "backend", "") || "auto"

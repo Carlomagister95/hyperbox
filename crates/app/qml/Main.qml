@@ -244,6 +244,16 @@ Window {
         property bool blockRemoteImages: true
         property bool gravatar: false
         property bool companyLogos: false
+        // What shows for a sender with no photo: "initials", or a DiceBear style (`FaceStyle`).
+        property string senderFaces: "initials"
+        // Gravatar photos drew the faces too before they had a choice of their own: a person who
+        // had them on keeps them. Written once, so turning Gravatar on later adds no faces.
+        Component.onCompleted: {
+            if (value("senderFaces") !== undefined) return
+            const kept = gravatar ? "notionists-neutral" : "initials"
+            setValue("senderFaces", kept)
+            senderFaces = kept
+        }
     }
 
     Settings {
@@ -920,6 +930,7 @@ Window {
                 blockRemoteImages: privacySettings.blockRemoteImages
                 gravatar: privacySettings.gravatar
                 companyLogos: privacySettings.companyLogos
+                senderFaces: privacySettings.senderFaces
                 addedAccount: window.added
                 addedCalendars: window.addedCalendars
                 onAddedSeen: {
@@ -963,6 +974,7 @@ Window {
             Binding { target: calendar.item; property: "workspaceActive"; value: calendar.enabled; when: !!calendar.item }
             Binding { target: calendar.item; property: "workspaceMenuOpen"; value: shell.item?.globalMenusOpen ?? false; when: !!calendar.item }
             Binding { target: calendar.item; property: "gravatar"; value: privacySettings.gravatar; when: !!calendar.item }
+            Binding { target: calendar.item; property: "senderFaces"; value: privacySettings.senderFaces; when: !!calendar.item }
             Binding { target: calendar.item; property: "appRail"; value: windowRail; when: !!calendar.item }
             Binding { target: calendar.item; property: "frameWidth"; value: stage.width - themeEditor.dockWidth; when: !!calendar.item }
             // One account choice for both apps: the calendar shows the account chosen in the rail.

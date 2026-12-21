@@ -397,11 +397,11 @@ def qmltest(names, meta):
         jobs, names = int(names[1]), names[2:]
     retry = "--retry" in names
     names = [n for n in names if n != "--retry"]
+    # A test of speed (`// nightly`) depends on the machine's load: it runs at night, not at each merge.
     if names == ["--changed"]:
-        tests = changed_tests()
+        tests = [t for t in changed_tests() if "nightly" not in directives(t)]
         print(f"hb: {len(tests)} tests use the changed files: {' '.join(t.stem for t in tests) or '(none)'}")
     elif names == ["--all"]:
-        # A test of speed (`// nightly`) depends on the machine's load: it runs at night, not at each merge.
         tests = [t for t in all_tests() if "nightly" not in directives(t)]
     elif names == ["--nightly"]:
         tests = all_tests()

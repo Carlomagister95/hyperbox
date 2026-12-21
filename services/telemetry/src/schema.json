@@ -49,6 +49,7 @@
     "remote_image_senders": "count",
     "gravatar": "bool",
     "company_logos": "bool",
+    "sender_faces": ["initials", "notionists", "lorelei", "open_peeps", "thumbs", "pixel_art", "shapes", "glass"],
     "ai": "bool",
     "ai_backend": ["auto", "claude", "codex"],
     "ai_model": ["default", "sonnet", "opus", "haiku", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "other"],

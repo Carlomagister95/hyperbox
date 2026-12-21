@@ -100,6 +100,9 @@ settings! {
     RemoteImageSenders = "remote_image_senders": Count,
     Gravatar = "gravatar": Bool,
     CompanyLogos = "company_logos": Bool,
+    SenderFaces = "sender_faces": Choice(&[
+        "initials", "notionists", "lorelei", "open_peeps", "thumbs", "pixel_art", "shapes", "glass",
+    ]),
     // AI
     Ai = "ai": Bool,
     AiBackend = "ai_backend": Choice(&["auto", "claude", "codex"]),
