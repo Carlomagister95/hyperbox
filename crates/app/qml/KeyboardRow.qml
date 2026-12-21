@@ -461,7 +461,6 @@ T.Control {
         id: builtInTip
         parent: row
         visible: row.hoveredBuiltIn !== null
-        onRow: true
         keyText: row.hoveredBuiltIn ? qsTr("%1 is a built-in key.").arg(row.words.cap(row.hoveredBuiltIn)) : ""
         x: lines.x + row.leftPadding - 48 - width
         y: row.topPadding + Math.round((22 - height) / 2) - 1
@@ -509,7 +508,7 @@ T.Control {
                 id: caps
                 anchors.verticalCenter: parent.verticalCenter
                 presses: part.presses
-                keyColor: part.matched ? Theme.keyMatch : Theme.surface
+                keyColor: part.matched ? Theme.surfaceSelected : Theme.surface
                 edgeColor: part.matched ? Theme.fg : Theme.lineStrong
                 flat: part.matched
                 HoverHandler {

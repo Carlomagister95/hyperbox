@@ -11,8 +11,6 @@ T.ToolTip {
     property string kbd
     // A sentence with keys in it (KeyText markup: "Remove ⟦Y⟧ from Archive") in place of `text`.
     property string keyText
-    // Over a hovered row (Settings › Keyboard): one step above the row's hover, with an edge.
-    property bool onRow: false
 
     // delay-tooltip, or 0 while another tooltip is open (the hand-off). Counted from aboutToShow, so
     // the hand-off also works during the fade-in; released on close and when the control is destroyed
@@ -75,7 +73,7 @@ T.ToolTip {
                     style: Theme.text.labelSm
                     lineHeight: Theme.px(20)
                     color: Theme.fg
-                    keyColor: control.onRow ? Theme.rowTooltipKey : Theme.surfaceRaisedHover
+                    keyColor: Theme.surfaceRaisedHover
                     thenColor: Theme.fgMuted
                     text: control.keyText
                 }
@@ -93,15 +91,7 @@ T.ToolTip {
                 implicitHeight: 28
                 level: Theme.shadow.popover
                 radius: Theme.radiusMd
-                color: control.onRow ? Theme.rowTooltip : Theme.surfaceRaised
-                Rectangle {
-                    visible: control.onRow
-                    anchors.fill: parent
-                    radius: Theme.radiusMd
-                    color: "transparent"
-                    border.width: 1
-                    border.color: Theme.rowControlEdge
-                }
+                color: Theme.surfaceRaised
             }
         }
     }
