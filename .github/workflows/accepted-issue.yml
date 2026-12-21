@@ -53,7 +53,7 @@ jobs:
               'A feature or a UI change needs an accepted idea and an approved design before code; a bug fix needs a confirmed bug report.',
               '',
               'Please read [Before you open a pull request](https://github.com/daedlock/hyperbox/blob/main/CONTRIBUTING.md#before-you-open-a-pull-request), ' +
-              'and post the idea in [Discussions › Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) or open a bug report. When its issue is accepted, add `Closes #<number>` to this description and reopen the pull request.',
+              'and share the idea in [Discussions › Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) or open a bug report. When its issue is accepted, add `Closes #<number>` to this description and reopen the pull request.',
             ].join('\n')
             await github.rest.issues.createComment({ ...context.repo, issue_number: pr.number, body })
             await github.rest.pulls.update({ ...context.repo, pull_number: pr.number, state: 'closed' })

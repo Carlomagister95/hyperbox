@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Suggest a feature or a change
+  - name: Suggest a feature
     url: https://github.com/daedlock/hyperbox/discussions/new?category=ideas
-    about: Ideas go to Discussions › Ideas, where people can vote and talk about them. An accepted idea becomes an issue.
+    about: Ideas and feature requests go to Discussions › Ideas, where other people can vote for them.
   - name: Ask a question
     url: https://github.com/daedlock/hyperbox/discussions/new?category=q-a
     about: Help with setup, accounts and how Hyperbox works.
