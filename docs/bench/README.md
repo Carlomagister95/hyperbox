@@ -9,18 +9,19 @@ the new baseline replaces the table here, in the same PR, with its date and buil
 `tools/bench.py` and `tools/soak.py` load the mail shell alone (`bench.qml` makes an AppShell). What
 Main adds around it (the rail, the calendar page, Settings) was in no number here until this date.
 `tools/mem/window.py` measures the release app with the demo mail, in a headless Weston on the GPU
-(NVIDIA GeForce RTX 4090 Laptop GPU), a minute after start, and fails above its limit (275 MB):
+(NVIDIA GeForce RTX 4090 Laptop GPU), a minute after start, and fails above its limit (370 MB):
 
 | The window at start, PSS in MB | Total | Anonymous |
 | --- | ---: | ---: |
-| The calendar page made 1.5 s after the mail (before) | 345 | 238 |
-| The calendar page made at the first visit | 247 | 143 |
+| The calendar page made 1.5 s after the mail (shipped) | 345 | 238 |
+| The calendar page made at the first visit (tried, not kept) | 247 | 143 |
 
-- **The hidden calendar page was 95 MB.** Made at start for a first visit 145 ms faster, it held
-  10,934 of the window's 14,065 items (the month grid 7,879, the mini month 1,664), in every session
-  that never opened it. `crates/app/tests/capture/ItemTree.qml` prints the items of each part of the
+- **The hidden calendar page is 95 MB.** Made after the mail for a first visit that shows at once, it
+  holds 10,934 of the window's 14,065 items (the month grid 7,879, the mini month 1,664). Made at the
+  first visit, the wait showed, so the page is made after the mail again (owner, 2026-12-21). The
+  way to both is a lighter page: the month grid has about 190 items per day. `crates/app/tests/capture/ItemTree.qml` prints the items of each part of the
   window; `tools/qml_objects.py --by file` counts the QML objects that each file declares (at start:
-  86,000 or more before, 34,900 after).
+  86,000 or more with the calendar page, 34,900 without).
 - **Settings holds about 100 MB after its first open** (not fixed yet). It makes every section at
   once (46,900 QML objects) and is kept when it closes: in the capture tool, 271 MB at start, 371 MB
   with Settings open, 374 MB after it closed. The fix is to make a section at its first visit.
