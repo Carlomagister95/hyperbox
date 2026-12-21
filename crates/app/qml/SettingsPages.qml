@@ -1613,7 +1613,7 @@ Item {
             SettingCard {
                 SettingRow {
                     title: qsTr("Search on server")
-                    description: qsTr("Hyperbox sends search requests to your mail server. When this is off, messages you haven’t downloaded won’t appear in search results.")
+                    description: qsTr("Hyperbox sends search requests to your mail server. When this is off, messages that Hyperbox has not downloaded do not appear in search results.")
                     Switch {
                         objectName: "searchOnServerSwitch"
                         text: qsTr("Search on server")
