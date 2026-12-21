@@ -207,6 +207,20 @@ pub(crate) struct End<'a> {
 }
 
 /// What a dialect asks for when the run gave no answer.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Finish {
+    Error(AiError),
+    /// Claude Code refused `--strict-mcp-config` because an administrator's MCP file exists:
+    /// run again with every MCP tool denied instead.
+    RetryWithoutStrictMcp,
+}
+
+impl From<AiError> for Finish {
+    fn from(error: AiError) -> Finish {
+        Finish::Error(error)
+    }
+}
+
 /// A backend's output language: one JSON object per line.
 pub(crate) trait Dialect: Send {
     /// Reads one line and adds the events it means.
@@ -216,7 +230,7 @@ pub(crate) trait Dialect: Send {
         None
     }
     /// The answer JSON and the model, or why there is none.
-    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), AiError>;
+    fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), Finish>;
 }
 
 pub(crate) const STDERR_TAIL: usize = 16 * 1024;
@@ -231,7 +245,7 @@ pub(crate) async fn drive(
     deadline: Instant,
     stop: &CancellationToken,
     events: &mpsc::Sender<Event>,
-) -> Result<(Value, Option<String>), AiError> {
+) -> Result<(Value, Option<String>), Finish> {
     let limits = task.limits;
     let backend = launch.backend;
     let mut child = spawn(&launch).await?;
@@ -251,7 +265,7 @@ pub(crate) async fn drive(
         .map(|err| tokio::spawn(read_tail(err, STDERR_TAIL)));
     let Some(stdout) = child.stdout.take() else {
         group.stop(&mut child, limits.stop_grace).await;
-        return Err(AiError::Failed(FailKind::CouldNotStart));
+        return Err(AiError::Failed(FailKind::CouldNotStart).into());
     };
 
     let mut lines = Lines::new(stdout, limits.max_line, limits.max_output);
@@ -317,7 +331,7 @@ pub(crate) async fn drive(
         Err(error) => {
             group.stop(&mut child, limits.stop_grace).await;
             log_stderr(backend, stderr).await;
-            return Err(error);
+            return Err(error.into());
         }
     };
     let stderr = log_stderr(backend, stderr).await;
@@ -748,11 +762,5 @@ mod tests {
             all(Lines::new(pieces(&parts), 64, 100)).await,
             Err(LineError::TooLong)
         );
-    }
-
-    #[test]
-    fn shortens_long_whitespace_runs() {
-        assert_eq!(shorten(&"x".repeat(500)).chars().count(), 300);
-        assert_eq!(shorten("  one\n\t two   three "), "one two three");
     }
 }

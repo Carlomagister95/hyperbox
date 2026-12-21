@@ -48,6 +48,19 @@ pub trait Driver: Send + Sync {
     /// starts the backend twice); call it off the GUI thread and keep the answer for a while.
     fn status(&self) -> BoxFuture<'_, BackendStatus>;
 
+    /// Whether this backend loads its model list dynamically rather than from
+    /// [`AiBackend::models`] alone.
+    fn has_dynamic_models(&self) -> bool {
+        false
+    }
+
+    /// Dynamic model choices for this backend, or empty when [`AiBackend::models`] is complete.
+    /// Callers should invoke this only when the model picker needs the list for a selected
+    /// backend and cache the answer, since some agents create a session to report their models.
+    fn models(&self) -> BoxFuture<'_, Vec<ModelOption>> {
+        Box::pin(async { Vec::new() })
+    }
+
     /// Starts the task. Must be called inside a Tokio runtime. A backend that is not installed
     /// gives a run that finishes at once with [`AiError::NotInstalled`].
     fn run(&self, task: Task) -> Run;

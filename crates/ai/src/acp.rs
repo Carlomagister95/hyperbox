@@ -45,17 +45,18 @@ pub(crate) struct AcpSpec {
     pub cwd: PathBuf,
 }
 
-/// Information learned by probing an ACP agent's `initialize` and `session/new`.
+/// Information learned by probing an ACP agent's `initialize` (and optionally `session/new`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AcpProbe {
     pub version: Option<String>,
     pub models: Vec<ModelOption>,
 }
 
-/// Checks whether an ACP backend is installed, signed in, and what models it offers.
+/// Checks whether an ACP backend is installed and answers ACP `initialize`.
 ///
-/// The `--version` command and the ACP `initialize` + `session/new` probe run concurrently so
-/// Settings stays responsive even when one check is slow.
+/// The `--version` command and the ACP `initialize` handshake run concurrently so Settings stays
+/// responsive. This never calls `session/new`, so refreshing Settings › AI leaves no empty
+/// sessions in the agent's history and does not start configured MCP servers.
 pub(crate) async fn status(
     env: &Env,
     backend: AiBackend,
@@ -80,7 +81,7 @@ pub(crate) async fn status(
             &vars,
             Duration::from_secs(5),
         ),
-        probe(backend, &program, probe_args, &cwd, &vars),
+        probe(backend, &program, probe_args, &cwd, &vars, false),
     );
     let version_from_cli = cli_version
         .and_then(|(code, out)| (code == Some(0)).then_some(out))
@@ -90,7 +91,6 @@ pub(crate) async fn status(
         Ok(probe) => {
             let version = version_from_cli.or(probe.version);
             BackendStatus::installed(backend, program, version, SignIn::Yes)
-                .with_models(probe.models)
         }
         Err(AiError::NotSignedIn) => {
             BackendStatus::installed(backend, program, version_from_cli, SignIn::No)
@@ -99,13 +99,41 @@ pub(crate) async fn status(
     }
 }
 
-/// Starts one ACP backend, runs `initialize` + `session/new`, and closes it before returning.
+/// Reads the backend's dynamic model choices via ACP `initialize` + `session/new` (`mcpServers:
+/// []`), returning an empty list when the backend is missing or does not report models.
+///
+/// Callers should invoke this lazily when the model picker needs choices for the selected backend
+/// and cache the result so repeated refreshes do not create extra sessions.
+pub(crate) async fn models(
+    env: &Env,
+    backend: AiBackend,
+    probe_args: &[OsString],
+    extra_vars: Vec<(OsString, OsString)>,
+) -> Vec<ModelOption> {
+    let Some(program) = env.find(backend) else {
+        return Vec::new();
+    };
+    let mut vars = env.vars_for(&program);
+    vars.extend(extra_vars);
+    let cwd = env
+        .work_dir(backend)
+        .unwrap_or_else(|_| std::env::temp_dir());
+
+    match probe(backend, &program, probe_args, &cwd, &vars, true).await {
+        Ok(probe) => probe.models,
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Starts one ACP backend, runs `initialize` (and `session/new` when `open_session` is true), and
+/// closes it before returning.
 pub(crate) async fn probe(
     backend: AiBackend,
     program: &Path,
     args: &[OsString],
     cwd: &Path,
     vars: &[(OsString, OsString)],
+    open_session: bool,
 ) -> Result<AcpProbe, AiError> {
     let launch = Launch {
         backend,
@@ -145,15 +173,19 @@ pub(crate) async fn probe(
             .send_request(InitializeRequest::new(ProtocolVersion::V1))
             .block_task()
             .await?;
-        let session = cx
-            .send_request(NewSessionRequest::new(cwd_owned).mcp_servers(vec![]))
-            .block_task()
-            .await?;
         let version = init.agent_info.and_then(|info| {
             parse_version(&info.version)
                 .or_else(|| (!info.version.is_empty()).then_some(info.version))
         });
-        let models = models_from_config_options(session.config_options.as_deref().unwrap_or(&[]));
+        let models = if open_session {
+            let session = cx
+                .send_request(NewSessionRequest::new(cwd_owned).mcp_servers(vec![]))
+                .block_task()
+                .await?;
+            models_from_config_options(session.config_options.as_deref().unwrap_or(&[]))
+        } else {
+            Vec::new()
+        };
         Ok(AcpProbe { version, models })
     });
 
@@ -1089,7 +1121,7 @@ done
     }
 
     #[tokio::test]
-    async fn fake_acp_status_reads_models_and_auth_required() {
+    async fn fake_acp_status_uses_initialize_only_and_models_loads_separately() {
         let tmp = tempfile::tempdir().unwrap();
         let bin = tmp.path().join("bin");
         let log = tmp.path().join("log");
@@ -1102,6 +1134,7 @@ if [ "${1:-}" = "--version" ]; then
   exit 0
 fi
 while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$FAKE_LOG/rpc"
   id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
@@ -1125,8 +1158,26 @@ done
         .await;
         assert_eq!(st.signed_in, SignIn::Yes);
         assert_eq!(st.install.unwrap().version.as_deref(), Some("1.9.2"));
+        assert!(st.models.is_empty());
+        let status_rpc = std::fs::read_to_string(log.join("rpc")).unwrap();
+        assert!(
+            status_rpc.contains("\"method\":\"initialize\""),
+            "{status_rpc}"
+        );
+        assert!(
+            !status_rpc.contains("\"method\":\"session/new\""),
+            "status must not open a session: {status_rpc}"
+        );
+
+        let dynamic = models(
+            &env,
+            AiBackend::ClaudeCode,
+            &[OsString::from("acp")],
+            vec![],
+        )
+        .await;
         assert_eq!(
-            st.models,
+            dynamic,
             vec![
                 ModelOption {
                     id: None,
@@ -1148,9 +1199,6 @@ while IFS= read -r line; do
   id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
   case "$line" in
     *'"method":"initialize"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}}\n' "$id"
-      ;;
-    *'"method":"session/new"'*)
       printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required"}}\n' "$id"
       exit 0
       ;;
