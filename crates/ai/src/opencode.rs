@@ -46,21 +46,13 @@ impl Driver for OpenCode {
             models_vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
             let args = acp_args();
 
-            let (mut status, models_out) = tokio::join!(
-                acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars),
-                run_short(
-                    AiBackend::OpenCode,
-                    &program,
-                    &["models", "--pure"],
-                    &cwd,
-                    &models_vars,
-                    Duration::from_secs(8),
-                ),
-            );
+            let mut status = acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars).await;
             if status.install.is_none() || status.signed_in == SignIn::No {
                 return status;
             }
-            match models_out {
+            // Run `opencode models --pure` after `acp::status` closes its child so both
+            // processes do not open OpenCode's SQLite database at the same time.
+            match run_models_cli(&program, &cwd, &models_vars).await {
                 Some((Some(0), out)) => {
                     let models = parse_models_output(&out);
                     status.signed_in = if models.is_empty() {
@@ -97,16 +89,7 @@ impl Driver for OpenCode {
             let mut vars = self.env.vars_for(&program);
             vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
             vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
-            match run_short(
-                AiBackend::OpenCode,
-                &program,
-                &["models", "--pure"],
-                &cwd,
-                &vars,
-                Duration::from_secs(8),
-            )
-            .await
-            {
+            match run_models_cli(&program, &cwd, &vars).await {
                 Some((Some(0), out)) => parse_models_output(&out),
                 _ => Vec::new(),
             }
@@ -134,6 +117,46 @@ impl Driver for OpenCode {
 
 fn acp_args() -> Vec<OsString> {
     vec![OsString::from("acp"), OsString::from("--pure")]
+}
+
+/// Runs `opencode models --pure` and retries once after a brief backoff on transient non-auth
+/// failures (such as SQLite `database is locked` when a previous `opencode acp` run is still
+/// shutting down).
+async fn run_models_cli(
+    program: &Path,
+    cwd: &Path,
+    vars: &[(OsString, OsString)],
+) -> Option<(Option<i32>, String)> {
+    const MODELS_TIMEOUT: Duration = Duration::from_secs(8);
+    const RETRY_BACKOFF: Duration = Duration::from_millis(250);
+
+    let first = run_short(
+        AiBackend::OpenCode,
+        program,
+        &["models", "--pure"],
+        cwd,
+        vars,
+        MODELS_TIMEOUT,
+    )
+    .await;
+    let should_retry = match &first {
+        Some((Some(0), _)) => false,
+        Some((Some(_), out)) => !matches!(classify_text(out), Some(AiError::NotSignedIn)),
+        _ => true,
+    };
+    if !should_retry {
+        return first;
+    }
+    tokio::time::sleep(RETRY_BACKOFF).await;
+    run_short(
+        AiBackend::OpenCode,
+        program,
+        &["models", "--pure"],
+        cwd,
+        vars,
+        MODELS_TIMEOUT,
+    )
+    .await
 }
 
 /// Parses `opencode models --pure` output (`provider/model-id` per line) into model options with
@@ -174,8 +197,9 @@ fn var_from_slice<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'
 /// OpenCode deep-merges config files, so `"mcp": {}` leaves the person's configured MCP servers
 /// active. Every server name found in the person's config files is explicitly turned off with
 /// `{"enabled": false}`. Plugins are disabled (`"plugin": []`) in addition to `--pure`. Runs
-/// without a workspace also set `"permission": "deny"` as defense in depth alongside ACP's
-/// client-side permission refusal.
+/// without a workspace set `"permission": "ask"` so OpenCode sends `session/request_permission`
+/// for every tool call (which Hyperbox's ACP driver refuses) instead of `"deny"`, which strips
+/// all tools and causes models such as `opencode/big-pickle` to stall without deltas.
 pub(crate) fn build_config_content<'a>(
     get_var: impl Fn(&str) -> Option<&'a OsStr>,
     workspace: Option<&Path>,
@@ -189,7 +213,7 @@ pub(crate) fn build_config_content<'a>(
     root.insert("plugin".into(), Value::Array(Vec::new()));
     root.insert("mcp".into(), Value::Object(mcp_map));
     if workspace.is_none() {
-        root.insert("permission".into(), Value::String("deny".into()));
+        root.insert("permission".into(), Value::String("ask".into()));
     }
     Value::Object(root).to_string()
 }
@@ -441,7 +465,7 @@ mod tests {
         let no_ws: Value =
             serde_json::from_str(&build_config_content(get_var, None)).expect("valid json");
         assert_eq!(no_ws["plugin"], json!([]));
-        assert_eq!(no_ws["permission"], json!("deny"));
+        assert_eq!(no_ws["permission"], json!("ask"));
         assert_eq!(no_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
         assert_eq!(no_ws["mcp"]["notes"], json!({ "enabled": false }));
         assert!(no_ws["mcp"].get("project_db").is_none());

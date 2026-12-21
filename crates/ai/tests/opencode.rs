@@ -72,7 +72,7 @@ async fn status_uses_initialize_only_and_models_reads_cli_without_session() {
 
     let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
     assert_eq!(cfg["plugin"], json!([]));
-    assert_eq!(cfg["permission"], json!("deny"));
+    assert_eq!(cfg["permission"], json!("ask"));
     assert_eq!(cfg["mcp"]["user_server"], json!({ "enabled": false }));
 
     assert!(drv.has_dynamic_models());
@@ -168,6 +168,41 @@ done
 }
 
 #[tokio::test]
+async fn status_retries_transient_models_database_lock_error() {
+    let fake = Fake::new();
+    fake.backend(
+        "opencode",
+        r#"if [ "$1" = "--version" ]; then
+  printf '1.18.21\n'
+  exit 0
+fi
+if [ "$1" = "models" ]; then
+  if [ ! -f "$FAKE_LOG/models_tried" ]; then
+    touch "$FAKE_LOG/models_tried"
+    printf 'Error: Unexpected error\n\ndatabase is locked\n' >&2
+    exit 1
+  fi
+  printf 'opencode/big-pickle\n'
+  exit 0
+fi
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{}}}\n' "$id"
+      ;;
+  esac
+done
+"#,
+    );
+    let drv = driver(AiBackend::OpenCode, fake.env());
+    let status = drv.status().await;
+    assert_eq!(status.signed_in, SignIn::Yes);
+    let models = drv.models().await;
+    assert_eq!(models.len(), 2);
+}
+
+#[tokio::test]
 async fn run_without_workspace_isolates_config_and_refuses_permissions() {
     let fake = Fake::new();
     let xdg = fake.root.path().join("xdg");
@@ -213,7 +248,7 @@ async fn run_without_workspace_isolates_config_and_refuses_permissions() {
     assert!(fake.read("cwd").trim().ends_with("work/opencode"));
     let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
     assert_eq!(cfg["plugin"], json!([]));
-    assert_eq!(cfg["permission"], json!("deny"));
+    assert_eq!(cfg["permission"], json!("ask"));
     assert_eq!(cfg["mcp"]["sentinel"], json!({ "enabled": false }));
     let perm: Value = serde_json::from_str(&fake.read("perm")).unwrap();
     assert_eq!(perm["result"]["outcome"]["optionId"], "reject");
