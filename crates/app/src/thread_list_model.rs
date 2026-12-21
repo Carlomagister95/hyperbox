@@ -662,6 +662,7 @@ impl cxx_qt::Initialize for qobject::ThreadListModel {
         let qt = self.qt_thread();
         let s = service();
         let mut events = s.engine.events();
+        let mut accounts = s.watch_accounts();
         s.spawn(async move {
             // Load once, then again after every change; a burst of changes is one reload.
             if qt.queue(|model| model.reload()).is_err() {
@@ -669,13 +670,20 @@ impl cxx_qt::Initialize for qobject::ThreadListModel {
             }
             loop {
                 let mut changed = HashSet::new();
-                match events.recv().await {
-                    Ok(Event::ThreadsChanged { .. }) | Err(RecvError::Lagged(_)) => {}
-                    Ok(Event::Account { account, .. }) => {
-                        changed.insert(account);
+                tokio::select! {
+                    update = accounts.changed() => {
+                        if update.is_err() {
+                            return;
+                        }
                     }
-                    Ok(_) => continue,
-                    Err(RecvError::Closed) => return,
+                    event = events.recv() => match event {
+                        Ok(Event::ThreadsChanged { .. }) | Err(RecvError::Lagged(_)) => {}
+                        Ok(Event::Account { account, .. }) => {
+                            changed.insert(account);
+                        }
+                        Ok(_) => continue,
+                        Err(RecvError::Closed) => return,
+                    }
                 }
                 tokio::time::sleep(Service::SETTLE).await;
                 while let Ok(event) = events.try_recv() {

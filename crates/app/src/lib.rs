@@ -4,6 +4,7 @@
 
 pub mod account_avatar;
 pub mod account_icons;
+pub mod account_order;
 pub mod account_setup;
 mod agent_settings;
 pub mod agents;
