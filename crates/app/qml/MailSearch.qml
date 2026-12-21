@@ -9,9 +9,9 @@ QtObject {
 
     required property var threads
     property bool searchOnServer: true
-    Component.onCompleted: threads.setSearchOnServer(searchOnServer, appliedQuery)
+    Component.onCompleted: threads.setSearchOnServer(searchOnServer)
     onSearchOnServerChanged: {
-        if (threads) threads.setSearchOnServer(searchOnServer, appliedQuery)
+        if (threads) threads.setSearchOnServer(searchOnServer)
         if (searchOnServer && query) askServer.restart()
     }
     function settleSearch() {

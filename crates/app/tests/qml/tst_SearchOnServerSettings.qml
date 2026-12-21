@@ -27,6 +27,8 @@ Item {
             { what: "mail opens", until: () => main.visible && test.shell !== null,
               then: () => main.openSettingsSection("Advanced") },
             { what: "search defaults on", until: () => test.find(main.contentItem)?.checked && test.shell.searchOnServer,
+              then: () => test.find(main.contentItem).forceActiveFocus() },
+            { what: "the switch is ready for a click", until: () => test.find(main.contentItem)?.activeFocus,
               then: () => {
                   const control = test.find(main.contentItem)
                   events.mouseClick(control, control.width / 2, control.height / 2, Qt.LeftButton, Qt.NoModifier, -1)

@@ -88,19 +88,32 @@ fn remote_filters(query: &Query, folders: &[hyperbox_core::contract::model::Fold
     }
 }
 
-impl qobject::ThreadListModel {
-    pub(super) fn set_search_on_server(mut self: Pin<&mut Self>, enabled: bool, text: &QString) {
-        if self.local_search_only != enabled {
-            return;
+impl ThreadListModelRust {
+    fn change_search_mode(&mut self, enabled: bool) -> bool {
+        let local_only = !enabled;
+        if self.local_search_only == local_only {
+            return false;
         }
-        self.as_mut().rust_mut().local_search_only = !enabled;
+        self.local_search_only = local_only;
         if !self.searching {
+            return false;
+        }
+        // Replies from the old generation can no longer finish its page fetch.
+        self.generation += 1;
+        self.fetching = false;
+        self.more = false;
+        self.fill_to = 0;
+        true
+    }
+}
+
+impl qobject::ThreadListModel {
+    pub(super) fn set_search_on_server(mut self: Pin<&mut Self>, enabled: bool) {
+        if !self.as_mut().rust_mut().change_search_mode(enabled) {
             return;
         }
-        // Invalidate queued replies as well as cancelling the provider futures.
-        self.as_mut().rust_mut().generation += 1;
         self.as_mut().clear_server_search();
-        if enabled && self.query_error.is_empty() && eligible(&text.to_string()) {
+        if enabled && self.query_error.is_empty() && eligible(&self.query_text) {
             self.as_mut().rust_mut().server.eligible = true;
             self.as_mut().restore_search_cache();
             self.as_mut().publish_search();
@@ -511,6 +524,31 @@ mod tests {
     use super::*;
     use hyperbox_core::contract::model::{Folder, FolderId, FolderRole};
     use hyperbox_core::contract::query::parse;
+
+    #[test]
+    fn changing_search_mode_cancels_paging_only_once() {
+        let mut model = ThreadListModelRust::default();
+        assert!(!model.change_search_mode(false));
+        assert!(model.local_search_only);
+        model.searching = true;
+        model.fetching = true;
+        model.more = true;
+        model.fill_to = 50;
+        assert!(!model.change_search_mode(false));
+        assert!(model.fetching);
+        assert!(model.change_search_mode(true));
+        assert!(!model.fetching && !model.more);
+        assert_eq!(model.fill_to, 0);
+        assert!(!model.change_search_mode(true));
+        assert!(model.change_search_mode(false));
+        assert_eq!(model.generation, 2);
+    }
+
+    #[test]
+    fn applied_search_text_controls_server_eligibility() {
+        assert!(!eligible("q"));
+        assert!(eligible("receipt"));
+    }
 
     #[test]
     fn refreshing_one_account_replaces_only_its_server_matches() {

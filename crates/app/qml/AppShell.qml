@@ -228,6 +228,7 @@ AppFrame {
         Qt.callLater(restoreMailbox)
     }
 
+    // Apply the global preference to every mailbox.
     property bool searchOnServer: true
     ThreadListModel {
         id: inbox
@@ -1660,8 +1661,8 @@ AppFrame {
         accounts: root.sidebarAccounts
     }
     MailSearch {
-        searchOnServer: root.searchOnServer
         id: mailSearch
+        searchOnServer: root.searchOnServer
         threads: inbox
         pane: list
         query: root.query

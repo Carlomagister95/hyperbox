@@ -178,11 +178,12 @@ Window {
 
     Settings {
         id: advancedSettings
-        property bool searchOnServer: true
         location: AppInfo.settingsFile
         category: "advanced"
         // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
         property int preparedPages: 2
+        // When off, only downloaded mail appears in search results.
+        property bool searchOnServer: true
         // The message text in the person's own editor (TextEditorFlow): the switch, the command
         // (empty: $VISUAL, then $EDITOR), and whether every new message opens there first.
         property bool textEditor: false

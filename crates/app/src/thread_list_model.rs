@@ -188,7 +188,7 @@ pub mod qobject {
 
         #[qinvokable]
         #[cxx_name = "setSearchOnServer"]
-        fn set_search_on_server(self: Pin<&mut ThreadListModel>, enabled: bool, text: &QString);
+        fn set_search_on_server(self: Pin<&mut ThreadListModel>, enabled: bool);
         #[qinvokable]
         #[cxx_name = "searchServer"]
         fn search_server(self: Pin<&mut ThreadListModel>);
@@ -356,6 +356,7 @@ pub struct ThreadListModelRust {
     searching: bool,
     query_error: QString,
     mailbox_return_limit: u32,
+    query_text: String,
     local_search_only: bool,
     server: server_search::ServerSearch,
     server_search_json: QString,
@@ -1452,6 +1453,7 @@ impl qobject::ThreadListModel {
             }
         };
         let searching = !text.trim().is_empty();
+        self.as_mut().rust_mut().query_text = text;
         if searching && !self.searching {
             let limit = u32::try_from(self.rows.len()).unwrap_or(u32::MAX);
             self.as_mut().rust_mut().mailbox_return_limit = limit;
@@ -1484,7 +1486,11 @@ impl qobject::ThreadListModel {
             self.as_mut().query_error_changed();
         }
         if changed || search_toggled || error_changed {
-            if searching && valid && !self.local_search_only && server_search::eligible(&text) {
+            if searching
+                && valid
+                && !self.local_search_only
+                && server_search::eligible(&self.query_text)
+            {
                 self.as_mut().rust_mut().server.eligible = true;
                 self.as_mut().restore_search_cache();
                 self.as_mut().publish_search();

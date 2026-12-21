@@ -14,6 +14,6 @@ QtObject {
         [qsTr("Accounts")]: qsTr("Your accounts and sync"),
         [qsTr("Notifications")]: qsTr("New mail and bookings"), [qsTr("Privacy")]: qsTr("Remote images and sender photos"),
         [qsTr("Booking")]: qsTr("Link, event types and hours"), [qsTr("AI")]: qsTr("Agents that use your mail and calendar"),
-        [qsTr("Advanced")]: qsTr("Speed and memory"),
+        [qsTr("Advanced")]: qsTr("Message loading, search and editor"),
         [qsTr("About")]: qsTr("Version, what is new and source code") })
 }

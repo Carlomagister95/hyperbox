@@ -63,7 +63,7 @@ Item {
         function onLoginItemChanged() { root.followLoginItem() }
         function onLoginChanged() { root.followLoginItem() }
     }
-    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    // Reader, search and text editor settings from Main.qml.
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
@@ -1582,11 +1582,11 @@ Item {
         }
     }
 
-    // Settings › Advanced: how Hyperbox trades memory for speed, and the person's own text editor.
+    // Settings › Advanced: message loading, server search and the text editor.
     Section {
         id: advancedPage
         title: qsTr("Advanced")
-        lede: qsTr("How Hyperbox uses this computer: its memory, and your own text editor. Changes apply right away.")
+        lede: qsTr("Choose how Hyperbox loads messages, searches mail and opens your text editor. Changes apply right away.")
 
         SettingGroup {
             title: qsTr("Messages")
@@ -1613,6 +1613,7 @@ Item {
             SettingCard {
                 SettingRow {
                     title: qsTr("Search on server")
+                    description: qsTr("Hyperbox sends search requests to your mail server. When this is off, messages you haven’t downloaded won’t appear in search results.")
                     Switch {
                         objectName: "searchOnServerSwitch"
                         text: qsTr("Search on server")

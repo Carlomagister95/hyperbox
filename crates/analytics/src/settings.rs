@@ -112,6 +112,7 @@ settings! {
     Agents = "agents": Count,
     // Advanced
     PreparedPages = "prepared_pages": Count,
+    SearchOnServer = "search_on_server": Bool,
 }
 
 /// The settings the app gave, each value checked against its rule.
