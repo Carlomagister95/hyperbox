@@ -11,6 +11,7 @@ use crate::env::Env;
 use crate::error::{AiError, FailKind, classify_text};
 use crate::run::{
     Dialect, End, Event, Finish, Launch, RetryReason, Run, drive, prepare, progress, run_short,
+    shorten,
 };
 use crate::status::{BackendStatus, SignIn, parse_version};
 use crate::task::{Answer, Task, check_answer};
@@ -89,16 +90,6 @@ fn tool_detail(input: Option<&Value>) -> String {
         .find_map(|k| input.get(*k).and_then(Value::as_str))
         .map(shorten)
         .unwrap_or_default()
-}
-
-/// One line of at most 300 characters.
-pub(crate) fn shorten(text: &str) -> String {
-    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > 300 {
-        line.chars().take(299).chain(['…']).collect()
-    } else {
-        line
-    }
 }
 
 /// The command line. Every flag that keeps the run away from the person's files, commands,

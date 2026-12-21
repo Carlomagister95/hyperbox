@@ -204,7 +204,7 @@ impl Dialect for CodexDialect {
                 let text = |k: &str| {
                     item.and_then(|i| i.get(k))
                         .and_then(Value::as_str)
-                        .map(crate::claude::shorten)
+                        .map(crate::run::shorten)
                         .unwrap_or_default()
                 };
                 match kind {
@@ -243,7 +243,7 @@ impl Dialect for CodexDialect {
                             .unwrap_or_default();
                         events.push(Event::ToolDone {
                             ok,
-                            output: crate::claude::shorten(output),
+                            output: crate::run::shorten(output),
                         });
                     }
                     _ => events.push(Event::Activity),
