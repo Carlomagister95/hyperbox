@@ -251,7 +251,7 @@ where
             );
 
         let cwd = spec.cwd;
-        let prompt_text = build_prompt(&task, &prepared.schema);
+        let prompt_blocks = build_prompt_blocks(&task, &prepared.schema);
         let requested_model = task.model.clone();
         let stop_inner = stop.clone();
         let activity_inner = Arc::clone(&activity);
@@ -263,7 +263,7 @@ where
             let prompt_work = run_session(
                 &cx,
                 cwd,
-                prompt_text,
+                prompt_blocks,
                 requested_model,
                 &session_slot_inner,
                 &active_model_inner,
@@ -346,7 +346,7 @@ where
 async fn run_session(
     cx: &ConnectionTo<agent_client_protocol::Agent>,
     cwd: PathBuf,
-    prompt_text: String,
+    prompt_blocks: Vec<ContentBlock>,
     requested_model: Option<String>,
     session_slot: &Arc<Mutex<Option<SessionId>>>,
     active_model: &Arc<Mutex<Option<String>>>,
@@ -384,10 +384,7 @@ async fn run_session(
     }
 
     let prompt_res = cx
-        .send_request(PromptRequest::new(
-            session.session_id,
-            vec![ContentBlock::Text(TextContent::new(prompt_text))],
-        ))
+        .send_request(PromptRequest::new(session.session_id, prompt_blocks))
         .block_task()
         .await?;
     Ok(prompt_res.stop_reason)
@@ -686,17 +683,20 @@ pub(crate) fn models_from_config_options(options: &[SessionConfigOption]) -> Vec
     out
 }
 
-pub(crate) fn build_prompt(task: &Task, schema_json: &str) -> String {
-    let mut prompt = String::new();
+/// Builds the ACP `session/prompt` content blocks with Hyperbox's instructions and answer JSON
+/// Schema in the first block, separate from the person's task text in the second block.
+pub(crate) fn build_prompt_blocks(task: &Task, schema_json: &str) -> Vec<ContentBlock> {
+    let mut instructions = String::new();
     if !task.system_prompt.trim().is_empty() {
-        prompt.push_str(task.system_prompt.trim());
-        prompt.push_str("\n\n");
+        instructions.push_str(task.system_prompt.trim());
+        instructions.push_str("\n\n");
     }
-    prompt.push_str("Return only one valid JSON object matching this JSON Schema, with no markdown code fences or surrounding text:\n");
-    prompt.push_str(schema_json);
-    prompt.push_str("\n\n");
-    prompt.push_str(&task.prompt);
-    prompt
+    instructions.push_str("Return only one valid JSON object matching this JSON Schema, with no markdown code fences or surrounding text:\n");
+    instructions.push_str(schema_json);
+    vec![
+        ContentBlock::Text(TextContent::new(instructions)),
+        ContentBlock::Text(TextContent::new(task.prompt.clone())),
+    ]
 }
 
 /// Extracts a single JSON object from an ACP agent's text output, stripping markdown code fences
@@ -835,6 +835,24 @@ mod tests {
             permission_response(&[], false).outcome,
             RequestPermissionOutcome::Cancelled
         );
+    }
+
+    #[test]
+    fn build_prompt_blocks_separates_instructions_from_user_prompt() {
+        let task = sample_task(None);
+        let schema = serde_json::to_string(&task.schema).unwrap();
+        let blocks = build_prompt_blocks(&task, &schema);
+        assert_eq!(blocks.len(), 2);
+        let ContentBlock::Text(first) = &blocks[0] else {
+            panic!("expected text block 0");
+        };
+        let ContentBlock::Text(second) = &blocks[1] else {
+            panic!("expected text block 1");
+        };
+        assert!(first.text.contains("Write concise HTML."));
+        assert!(first.text.contains(&schema));
+        assert!(!first.text.contains("PRIVATE-PROMPT"));
+        assert_eq!(second.text, "PRIVATE-PROMPT Lina");
     }
 
     #[test]
@@ -979,7 +997,26 @@ done
         let args = std::fs::read_to_string(log.join("args")).unwrap();
         assert!(!args.contains("PRIVATE-PROMPT"));
         let rpc = std::fs::read_to_string(log.join("rpc")).unwrap();
-        assert!(rpc.contains("PRIVATE-PROMPT Lina"));
+        let prompt_req: Value = rpc
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .find(|v| v.get("method").and_then(Value::as_str) == Some("session/prompt"))
+            .expect("session/prompt request recorded");
+        let blocks = prompt_req["params"]["prompt"]
+            .as_array()
+            .expect("prompt content blocks array");
+        assert_eq!(blocks.len(), 2, "{blocks:?}");
+        let instructions = blocks[0]["text"].as_str().unwrap_or("");
+        assert!(
+            instructions.contains("Write concise HTML."),
+            "{instructions}"
+        );
+        assert!(
+            instructions.contains("\"required\":[\"name\"]"),
+            "{instructions}"
+        );
+        assert!(!instructions.contains("PRIVATE-PROMPT"), "{instructions}");
+        assert_eq!(blocks[1]["text"], "PRIVATE-PROMPT Lina");
     }
 
     #[tokio::test]
@@ -1153,7 +1190,6 @@ while IFS= read -r line; do
     *'"method":"session/prompt"'*)
       sleep 30 &
       printf '%s\n' "$!" > "$FAKE_LOG/child.pid"
-      wait
       ;;
     *'"method":"session/cancel"'*)
       printf 'cancelled\n' > "$FAKE_LOG/got_cancel"
@@ -1175,9 +1211,10 @@ done
             })
         });
         let stop = run.stop_handle();
+        let log_for_wait = log.clone();
         let wait_pid = tokio::spawn(async move {
             for _ in 0..200 {
-                if let Ok(s) = std::fs::read_to_string(log.join("child.pid"))
+                if let Ok(s) = std::fs::read_to_string(log_for_wait.join("child.pid"))
                     && !s.trim().is_empty()
                 {
                     return s.trim().to_owned();
@@ -1189,6 +1226,10 @@ done
         let child_pid = wait_pid.await.unwrap();
         stop.stop();
         assert_eq!(run.finish().await, Err(AiError::Cancelled));
+        assert!(
+            log.join("got_cancel").exists(),
+            "session/cancel was not received before process group shutdown"
+        );
 
         for _ in 0..100 {
             let alive = std::process::Command::new("kill")
@@ -1278,5 +1319,82 @@ done
         .finish()
         .await;
         assert_eq!(res2, Err(AiError::Timeout { idle: true }));
+    }
+
+    #[tokio::test]
+    async fn fake_acp_handles_refusal_and_invalid_schema() {
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        let log = tmp.path().join("log");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(&log).unwrap();
+
+        let refusal_script = r#"
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s-1"}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\"name\":\"Lina\"}"}}}}'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"refusal"}}\n' "$id"
+      exit 0
+      ;;
+  esac
+done
+"#;
+        write_fake_acp(&bin, "claude", refusal_script);
+        let env = fake_env(tmp.path(), &bin, &log);
+        let mut t = sample_task(None);
+        t.model = None;
+        let res = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
+            Ok(AcpSpec {
+                args: vec![OsString::from("acp")],
+                vars: prep.vars.clone(),
+                cwd: prep.cwd.clone(),
+            })
+        })
+        .finish()
+        .await;
+        assert_eq!(res, Err(AiError::NoAnswer));
+
+        let invalid_schema_script = r#"
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[]}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"s-1"}}\n' "$id"
+      ;;
+    *'"method":"session/prompt"'*)
+      printf '%s\n' '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"{\"wrong\":1}"}}}}'
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+      exit 0
+      ;;
+  esac
+done
+"#;
+        write_fake_acp(&bin, "claude", invalid_schema_script);
+        let mut t2 = sample_task(None);
+        t2.model = None;
+        let res2 = run(AiBackend::ClaudeCode, env, t2, |_t, prep| {
+            Ok(AcpSpec {
+                args: vec![OsString::from("acp")],
+                vars: prep.vars.clone(),
+                cwd: prep.cwd.clone(),
+            })
+        })
+        .finish()
+        .await;
+        assert!(
+            matches!(res2, Err(AiError::InvalidAnswer(_))),
+            "expected InvalidAnswer, got {res2:?}"
+        );
     }
 }
