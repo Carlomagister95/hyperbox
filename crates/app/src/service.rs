@@ -511,8 +511,8 @@ impl Service {
             .await
     }
 
-    /// Adds the Account that `make` builds with a free tone, stores its passwords and starts
-    /// it. A password the keyring refuses takes the Account back out.
+    /// Adds the Account that `make` builds with a free tone and the sync window of the other
+    /// Accounts, stores its passwords and starts it. A password the keyring refuses takes the Account back out.
     async fn add_password_account(
         &self,
         make: impl FnOnce(u8) -> Account,
@@ -525,7 +525,8 @@ impl Service {
             .ok_or_else(|| Error::Invalid("The demo cannot add accounts.".into()))?;
         let _changing = self.account_changes.lock().await;
         let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
-        let account = make(free_tone(&tones));
+        let mut account = make(free_tone(&tones));
+        self.take_sync_window(&mut account);
         let id = self.engine.add_account(adding::pending(&account)).await?;
         let stored = match secrets.store(id, SecretKind::Password, &password).await {
             Ok(()) => match &calendar_password {
@@ -853,6 +854,19 @@ impl Service {
             window.apply(&mut account.settings);
         }
         self.save_accounts(accounts).await
+    }
+
+    /// A new Account takes the sync window that Settings shows for all accounts: the first
+    /// Account's, in the order Settings lists them. With no Account, it keeps its own.
+    fn take_sync_window(&self, account: &mut Account) {
+        let chosen = self
+            .accounts_ref()
+            .values()
+            .min_by_key(|a| (a.tone, a.id))
+            .map(SyncWindow::of);
+        if let Some(window) = chosen {
+            window.apply(&mut account.settings);
+        }
     }
 
     async fn save_accounts(&self, accounts: Vec<Account>) -> Result<()> {
@@ -1712,6 +1726,53 @@ mod tests {
             }
             service.engine.shutdown().await;
         });
+    }
+
+    /// A new Account takes the sync window that Settings shows for all accounts, not the
+    /// default one; the first Account keeps the default.
+    #[test]
+    fn a_new_account_takes_the_chosen_sync_window() {
+        let dir = std::env::temp_dir().join(format!("hyperbox-window-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = ImapSettings::from_account(&imap_account()).unwrap();
+        let service = real_service(&dir, Arc::new(MemorySecrets::new()));
+        let add = |address: &str| {
+            service
+                .runtime
+                .block_on(service.add_imap_account(
+                    address,
+                    "example.com",
+                    ProfileId::Generic,
+                    settings.clone(),
+                    "app-password".into(),
+                    None,
+                    None,
+                ))
+                .unwrap()
+        };
+
+        let first = add("one@example.com");
+        assert_eq!(
+            SyncWindow::of(&first),
+            SyncWindow::Days(hyperbox_backends::SYNC_DAYS)
+        );
+        service
+            .runtime
+            .block_on(service.set_sync_window(SyncWindow::All))
+            .unwrap();
+        let second = add("two@example.com");
+        assert_eq!(SyncWindow::of(&second), SyncWindow::All);
+        assert_eq!(
+            SyncWindow::of(&service.account(second.id).unwrap()),
+            SyncWindow::All
+        );
+        let stored = service
+            .runtime
+            .block_on(service.engine.read(|store| store.accounts()))
+            .unwrap();
+        assert!(stored.iter().all(|a| SyncWindow::of(a) == SyncWindow::All));
+        service.runtime.block_on(service.engine.shutdown());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Account is saved with its password in the keyring only; when the keyring refuses
