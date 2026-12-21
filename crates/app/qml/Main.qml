@@ -919,6 +919,10 @@ Window {
                 companyLogos: privacySettings.companyLogos
                 addedAccount: window.added
                 addedCalendars: window.addedCalendars
+                onAddedSeen: {
+                    window.added = ""
+                    window.addedCalendars = []
+                }
                 onAddAccount: window.adding = true
                 onOpenSettings: reason => window.showSettings(reason)
                 onOpenAccountSettings: account => {
@@ -933,6 +937,8 @@ Window {
         // Loading by URL keeps the calendar QML and its store reader off the mail startup path.
         // Once the mail is on the screen, the page is built between frames in the background,
         // so the first visit shows it at once (a cold build took 145 ms on real mail).
+        // It holds about 95 MB from then on; made at the first visit, the wait showed (owner,
+        // 2026-12-21).
         Timer {
             interval: 1500
             running: !window.calendarVisited && !!shell.item?.mailboxChosen && window.mailReady

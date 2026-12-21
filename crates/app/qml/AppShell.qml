@@ -153,8 +153,8 @@ AppFrame {
         if (!selecting) readSoon()
     }
 
-    // The account just added (its name), until the app restarts. The newest thread does
-    // not open by itself then: the reader says what happens (artboards ImapFirstSync, ImapDone).
+    // The account just added (its name), until a thread opens (`addedSeen`). The newest thread
+    // does not open by itself then: the reader says what happens (artboards ImapFirstSync, ImapDone).
     property string addedAccount: ""
     // The calendars it connected ([{ name, color }]), listed under "… is ready"
     // (CalendarConnected).
@@ -163,6 +163,10 @@ AppFrame {
     readonly property var accountSyncs: JSON.parse(AccountSetup.syncing)
     property var firstSyncs: accountSyncs.filter(a => scope < 0 || a.id === scope)
     readonly property bool showAdded: addedAccount !== "" && thread === null
+    // The welcome is done once a thread opens: with no thread later (Inbox Zero, a thread
+    // archived) the reader is the normal empty one, not "… is ready" again.
+    signal addedSeen()
+    onThreadChanged: if (thread !== null && addedAccount !== "") addedSeen()
     MailStatus {
         id: status
         threads: inbox
@@ -522,7 +526,9 @@ AppFrame {
     ActionBar {
         id: actionBar
         parent: root.readerArea
-        visible: root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
+        // A popup sits in the window's overlay: it hides with the mail view (Settings, the
+        // calendar) on its own, and shows again with the checks when the mail comes back.
+        visible: root.mailContentActive && root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
         count: inbox.checkedCount
         place: root.mailbox === "trash" && root.folder === "" ? "trash"
             : root.mailbox === "inbox" && root.folder === "" && !inbox.searching ? "inbox" : "folder"

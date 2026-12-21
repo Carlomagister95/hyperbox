@@ -19,6 +19,10 @@ class KeyLabel : public QObject {
 public:
     // The caps of a hint, in the platform's order and words.
     Q_INVOKABLE QStringList caps(const QString &keys) const;
+    // The caps of one press as a row of keys shows it: one cap holding the symbols and the key
+    // where the platform writes a press as one word (macOS: "⇧⌘L", in Apple's order), else the
+    // caps of `caps()`.
+    Q_INVOKABLE QStringList pressCaps(const QString &keys) const;
     // The caps joined with spaces.
     Q_INVOKABLE QString text(const QString &keys) const;
     // Qt's native text of a portable key sequence.

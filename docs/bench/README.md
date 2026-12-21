@@ -4,6 +4,60 @@ The latest measured numbers for speed and memory, on Linux and macOS. Compare a 
 before you merge a change to lists, the reader, the render path, caches or threads. A new run that is
 the new baseline replaces the table here, in the same PR, with its date and build.
 
+## The real window at start, Linux (2026-12-21)
+
+`tools/bench.py` and `tools/soak.py` load the mail shell alone (`bench.qml` makes an AppShell). What
+Main adds around it (the rail, the calendar page, Settings) was in no number here until this date.
+`tools/mem/window.py` measures the release app with the demo mail, in a headless Weston on the GPU
+(NVIDIA GeForce RTX 4090 Laptop GPU), a minute after start, and fails above its limit (370 MB):
+
+| The window at start, PSS in MB | Total | Anonymous |
+| --- | ---: | ---: |
+| The calendar page made 1.5 s after the mail (shipped) | 345 | 238 |
+| The calendar page made at the first visit (tried, not kept) | 247 | 143 |
+
+- **The hidden calendar page is 95 MB.** Made after the mail for a first visit that shows at once, it
+  holds 10,934 of the window's 14,065 items (the month grid 7,879, the mini month 1,664). Made at the
+  first visit, the wait showed, so the page is made after the mail again (owner, 2026-12-21). The
+  way to both is a lighter page: the month grid has about 190 items per day. `crates/app/tests/capture/ItemTree.qml` prints the items of each part of the
+  window; `tools/qml_objects.py --by file` counts the QML objects that each file declares (at start:
+  86,000 or more with the calendar page, 34,900 without).
+- **Settings holds about 100 MB after its first open** (not fixed yet). It makes every section at
+  once (46,900 QML objects) and is kept when it closes: in the capture tool, 271 MB at start, 371 MB
+  with Settings open, 374 MB after it closed. The fix is to make a section at its first visit.
+- **A first run holds about 50 MB more.** The GPU driver compiles every shader and keeps its cache by
+  the program's path, so the first run of a build in a new worktree is cold: the soak's start was
+  407 MB cold and 348 to 357 MB warm for the same code, and the cold run fails its limits. Run a
+  measurement twice in a new worktree (`window.py` does).
+- **Huge pages: no gain shown.** On a system with `transparent_hugepage` set to `always`, an app that
+  ran for six hours had 184 MB of its 369 MB heap in huge pages. With khugepaged made to scan at once
+  (`scan_sleep_millisecs` 100, `pages_to_scan` 65536), the window at start had 172 MB of huge pages
+  and the same PSS (350 MB) as with `MADV_NOHUGEPAGE` on the heap (32 MB of huge pages, 350 MB). The
+  12-minute soak under the same scan: 348 / 393 / 389 MB (start / peak / rest) with the request,
+  356 / 406 / 404 MB without, one run each, and two runs of one build differ by about 10 MB. Huge
+  pages cost memory only where the heap has holes that a trim gave back; these runs have few. Not
+  shipped.
+
+### Another Rust client on the same mail
+
+Flectar Mail 0.1.0-beta.1 (Slint and Blitz; its release AppImage, in a home, bus and keyring of its
+own) on the soak's server and mail (1 account, 1,500 messages), window 1600 × 1000, PSS of the process
+tree: start a minute after launch, then the next thread every 3 s for 80 threads, then 2 minutes of
+rest. Hyperbox: the soak (`--accounts 1 --messages 1500 --minutes 12`), warm.
+
+| PSS in MB (anonymous) | Start | Peak | Rest |
+| --- | ---: | ---: | ---: |
+| Hyperbox, the mail shell (GPU) | 348 to 357 (238) | 393 to 403 | 389 to 402 (271) |
+| Flectar Mail, its GPU renderer (`FLECTAR_RENDERER=gpu`, Vulkan) | 248 (98) | 346 | 335 (170) |
+| Flectar Mail, its default CPU renderer | 107 (21) | 179 | 139 (46) |
+
+Its default draws on the CPU and never loads the GPU driver: that is about 200 MB of the difference.
+It used about 0.2 s of one core for each thread it opened (17 s for 80, against 21 s with the GPU
+renderer). With both on the GPU, Hyperbox's mail shell holds about 100 MB more at start and 55 to 65 MB
+more at rest. Of Hyperbox's
+207 MB of live heap at the peak (heaptrack), QML bindings, contexts and types are 74 MB, Qt Quick
+items 34 MB, QML's compiled code 34 MB, and all Rust code less than 10 MB.
+
 ## Baseline and limits, Linux (2026-12-09)
 
 The baseline that `tools/bench.py --compare` checks against: [2026-12-09-linux-baseline.json](2026-12-09-linux-baseline.json).

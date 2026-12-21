@@ -62,6 +62,8 @@ pub struct Clash {
     pub built_in: bool,
     /// For a shadow: the new key is the narrower one, and wins.
     pub narrower: bool,
+    /// For a prefix: the new key is the shorter one, a start of the other.
+    pub shorter: bool,
 }
 
 impl Clash {
@@ -113,6 +115,11 @@ impl Refusal {
 }
 
 /// A saved entry that was not used, and why.
+///
+/// `reason` is a refusal's code, or one of the load's own: `duplicate_built_in` (the action has
+/// the key built in now), `unreadable` (an entry that is not `{ action, keys }`),
+/// `saved_unreadable` (the whole saved text is not a JSON list) and `saved_too_long` (the whole
+/// saved text is longer than this version reads).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Problem {
     /// Its place in the saved list, from 0.
@@ -120,6 +127,8 @@ pub struct Problem {
     pub action: String,
     pub keys: String,
     pub reason: &'static str,
+    /// For a clash: the first key that blocks it.
+    pub clash: Option<Clash>,
 }
 
 /// One saved key: the saved form is a JSON list of these, in the order they were added.
@@ -170,9 +179,9 @@ impl Keymap {
             return map;
         }
         let entries = if saved.len() > MAX_SAVED {
-            Err("too_long")
+            Err("saved_too_long")
         } else {
-            serde_json::from_str::<Vec<Value>>(saved).map_err(|_| "unreadable")
+            serde_json::from_str::<Vec<Value>>(saved).map_err(|_| "saved_unreadable")
         };
         let entries = match entries {
             Ok(entries) => entries,
@@ -183,6 +192,7 @@ impl Keymap {
                     action: String::new(),
                     keys: String::new(),
                     reason,
+                    clash: None,
                 });
                 map.kept.push(json!({ "unreadable": saved }));
                 return map;
@@ -195,16 +205,28 @@ impl Keymap {
                     action: String::new(),
                     keys: String::new(),
                     reason: "unreadable",
+                    clash: None,
                 });
                 map.kept.push(value);
                 continue;
             };
             if let Err(refusal) = map.add(&entry.action, &entry.keys, false) {
+                let reason = match refusal {
+                    Refusal::Duplicate if map.has_built_in(&entry.action, &entry.keys) => {
+                        "duplicate_built_in"
+                    }
+                    _ => refusal.code(),
+                };
+                let clash = match refusal {
+                    Refusal::Clashes(clashes) => clashes.into_iter().next(),
+                    _ => None,
+                };
                 map.problems.push(Problem {
                     index,
                     action: entry.action,
                     keys: entry.keys,
-                    reason: refusal.code(),
+                    reason,
+                    clash,
                 });
                 map.kept.push(value);
             }
@@ -279,9 +301,10 @@ impl Keymap {
         found
     }
 
-    /// Gives `action` a key of the person's own. With `replace`, a key of the person's own that
-    /// blocks it goes; a blocking built-in key always refuses.
-    pub fn add(&mut self, action: &str, text: &str, replace: bool) -> Result<(), Refusal> {
+    /// What `add` would answer, with no change: every rule of `add`, in its order. `Ok` holds the
+    /// shadows the key would make (allowed, for a note); `Err(Clashes)` every key that blocks it,
+    /// built-in and the person's own, so a caller can offer to replace the person's own.
+    pub fn check(&self, action: &str, text: &str) -> Result<Vec<Clash>, Refusal> {
         let def = self.def(action).ok_or(Refusal::UnknownAction)?;
         let keys = Sequence::parse(text).map_err(Refusal::Invalid)?;
         if is_reserved(&keys) {
@@ -310,6 +333,7 @@ impl Keymap {
                 keys: b.keys.to_string(),
                 built_in: b.built_in,
                 narrower: false,
+                shorter: keys.is_prefix_of(&b.keys),
             })
             .collect();
         if !own_prefix.is_empty() {
@@ -318,25 +342,50 @@ impl Keymap {
         if self.own.len() >= MAX_OWN {
             return Err(Refusal::TooMany);
         }
-        let blocking: Vec<Clash> = self
+        let (blocking, shadows): (Vec<Clash>, Vec<Clash>) = self
             .clashes(action, &keys)
             .into_iter()
-            .filter(Clash::blocks)
-            .collect();
-        if blocking.iter().any(|c| c.built_in) || (!blocking.is_empty() && !replace) {
-            return Err(Refusal::Clashes(blocking));
+            .partition(Clash::blocks);
+        if blocking.is_empty() {
+            Ok(shadows)
+        } else {
+            Err(Refusal::Clashes(blocking))
         }
-        self.own.retain(|b| {
-            !blocking
-                .iter()
-                .any(|c| c.action == b.action && c.keys == b.keys.to_string())
-        });
+    }
+
+    /// Gives `action` a key of the person's own. With `replace`, the keys of the person's own that
+    /// block it go, and the answer lists them; a blocking built-in key, or another key of the same
+    /// action, always refuses.
+    pub fn add(
+        &mut self,
+        action: &str,
+        text: &str,
+        replace: bool,
+    ) -> Result<Vec<Binding>, Refusal> {
+        let blocking = match self.check(action, text) {
+            Ok(_) => Vec::new(),
+            Err(Refusal::Clashes(clashes))
+                if replace && clashes.iter().all(|c| !c.built_in && c.action != action) =>
+            {
+                clashes
+            }
+            Err(refusal) => return Err(refusal),
+        };
+        let def = self.def(action).ok_or(Refusal::UnknownAction)?;
+        let keys = Sequence::parse(text).map_err(Refusal::Invalid)?;
+        let (removed, own): (Vec<Binding>, Vec<Binding>) =
+            std::mem::take(&mut self.own).into_iter().partition(|b| {
+                blocking
+                    .iter()
+                    .any(|c| c.action == b.action && c.keys == b.keys.to_string())
+            });
+        self.own = own;
         self.own.push(Binding {
             action: def.id,
             keys,
             built_in: false,
         });
-        Ok(())
+        Ok(removed)
     }
 
     /// `action` has a one-step key that is the press of a key event (Qt's key code and modifier
@@ -382,11 +431,40 @@ impl Keymap {
         }
     }
 
-    /// Takes every key of the person's own from `action`: its built-in keys stay.
+    /// Takes every key of the person's own from `action`: its built-in keys stay. Its saved
+    /// entries that did not load go too, each with its problem: both are found by the saved
+    /// entry's action text, so the two lists stay in step.
     pub fn reset(&mut self, action: &str) {
         self.own.retain(|b| b.action != action);
-        self.kept.retain(|k| k["action"] != action);
-        self.problems.retain(|p| p.action != action);
+        let (problems, kept): (Vec<Problem>, Vec<Value>) = std::mem::take(&mut self.problems)
+            .into_iter()
+            .zip(std::mem::take(&mut self.kept))
+            .filter(|(_, k)| k.get("action").and_then(Value::as_str) != Some(action))
+            .unzip();
+        self.problems = problems;
+        self.kept = kept;
+    }
+
+    /// Takes the problem at `position` in `problems()` (not its `index`) and its saved entry: the
+    /// entry is not saved again. Gives both back for `restore_problem`.
+    pub fn remove_problem(&mut self, position: usize) -> Option<(Problem, Value)> {
+        if position >= self.problems.len() {
+            return None;
+        }
+        Some((self.problems.remove(position), self.kept.remove(position)))
+    }
+
+    /// Puts back what `remove_problem` took, at the same place.
+    pub fn restore_problem(&mut self, position: usize, problem: Problem, kept: Value) {
+        let at = position.min(self.problems.len());
+        self.problems.insert(at, problem);
+        self.kept.insert(at, kept);
+    }
+
+    /// Takes every saved entry that did not load; the person's working keys stay.
+    pub fn clear_problems(&mut self) {
+        self.problems.clear();
+        self.kept.clear();
     }
 
     /// Takes every key of the person's own.
@@ -398,6 +476,14 @@ impl Keymap {
 
     fn def(&self, action: &str) -> Option<&'static ActionDef> {
         self.actions().find(|d| d.id == action)
+    }
+
+    fn has_built_in(&self, action: &str, text: &str) -> bool {
+        Sequence::parse(text).is_ok_and(|keys| {
+            self.built_in
+                .iter()
+                .any(|b| b.action == action && b.keys.same_press(&keys))
+        })
     }
 }
 
@@ -429,6 +515,7 @@ fn clash(
     if !same && !prefix {
         return None;
     }
+    let shorter = keys.is_prefix_of(&other.keys);
     let mut worst: Option<(ClashKind, bool)> = None;
     for a in def.scopes {
         for b in other_def.scopes {
@@ -464,6 +551,7 @@ fn clash(
         keys: other.keys.to_string(),
         built_in: other.built_in,
         narrower,
+        shorter,
     })
 }
 
@@ -850,7 +938,7 @@ mod tests {
     #[test]
     fn an_unreadable_text_is_kept_through_a_change() {
         let mut map = Keymap::load(LINUX, "[{ not json");
-        assert_eq!(map.problems()[0].reason, "unreadable");
+        assert_eq!(map.problems()[0].reason, "saved_unreadable");
         map.add("mail.archive", "Y", false).unwrap();
         let saved = map.saved();
         assert_eq!(
@@ -936,7 +1024,166 @@ mod tests {
             "[{}]",
             vec![r#"{"action":"mail.archive","keys":"Y"}"#; 5000].join(",")
         );
-        assert_eq!(Keymap::load(LINUX, &long).problems()[0].reason, "too_long");
+        assert_eq!(
+            Keymap::load(LINUX, &long).problems()[0].reason,
+            "saved_too_long"
+        );
+    }
+
+    #[test]
+    fn a_check_answers_as_add_and_changes_nothing() {
+        let mut map = Keymap::new(LINUX);
+        map.add("mail.archive", "Y", false).unwrap();
+        let before = map.saved();
+        let samples = [
+            ("mail.star", "Y"),
+            ("mail.star", "E"),
+            ("mail.star", "G"),
+            ("mail.star", "Esc"),
+            ("editor.bold", "B"),
+            ("editor.bold", "G,B"),
+            ("mail.archive", "E"),
+            ("mail.archive", "Y,X"),
+            ("mail.goStarred", "G,S,X"),
+            ("compose.attach", "Ctrl+B"),
+            ("mail.nothing", "Q"),
+            ("mail.star", "Ctrl+"),
+        ];
+        for (action, text) in samples {
+            let checked = map.check(action, text);
+            assert_eq!(map.saved(), before, "{action} {text}");
+            let added = map.clone().add(action, text, false);
+            assert_eq!(checked.is_ok(), added.is_ok(), "{action} {text}");
+            if let (Err(a), Err(b)) = (&checked, &added) {
+                assert_eq!(a, b, "{action} {text}");
+            }
+        }
+        // A shadow is allowed and listed.
+        let shadows = map.check("compose.attach", "Ctrl+B").unwrap();
+        assert_eq!(shadows[0].action, "editor.bold");
+    }
+
+    #[test]
+    fn a_prefix_says_which_key_is_shorter() {
+        let mut map = Keymap::new(LINUX);
+        let Err(Refusal::Clashes(clashes)) = map.check("mail.star", "G") else {
+            panic!()
+        };
+        assert!(clashes.iter().all(|c| c.shorter));
+        assert_eq!(clashes[0].action, "app.goMail", "the table's order");
+        let Err(Refusal::Clashes(clashes)) = map.check("mail.star", "E,X") else {
+            panic!()
+        };
+        assert!(!clashes[0].shorter);
+        // The action's own built-in key blocks a longer one.
+        let Err(Refusal::Clashes(clashes)) = map.check("mail.goStarred", "G,S,X") else {
+            panic!()
+        };
+        assert_eq!(
+            (clashes[0].action, clashes[0].built_in, clashes[0].shorter),
+            ("mail.goStarred", true, false)
+        );
+        map.add("mail.goStarred", "G,G", false).unwrap();
+        let Err(Refusal::Clashes(clashes)) = map.check("mail.goStarred", "G,G,X") else {
+            panic!()
+        };
+        assert!(!clashes[0].built_in);
+    }
+
+    #[test]
+    fn a_replace_gives_back_what_it_took() {
+        let mut map = Keymap::new(LINUX);
+        map.add("mail.archive", "Ctrl+J,K", false).unwrap();
+        map.add("mail.delete", "Ctrl+J,L", false).unwrap();
+        let Err(Refusal::Clashes(clashes)) = map.check("mail.star", "Ctrl+J") else {
+            panic!()
+        };
+        assert_eq!(clashes.len(), 2);
+        let removed = map.add("mail.star", "Ctrl+J", true).unwrap();
+        let removed: Vec<_> = removed
+            .iter()
+            .map(|b| (b.action, b.keys.to_string()))
+            .collect();
+        assert_eq!(
+            removed,
+            [
+                ("mail.archive", "Ctrl+J,K".to_owned()),
+                ("mail.delete", "Ctrl+J,L".to_owned())
+            ]
+        );
+        assert_eq!(keys(&map, "mail.star"), ["S", "Ctrl+J"]);
+        // A plain add takes nothing.
+        assert!(map.add("mail.star", "Ctrl+U,W", false).unwrap().is_empty());
+        // Another key of the same action is never replaced.
+        assert!(matches!(
+            map.add("mail.star", "Ctrl+U", true),
+            Err(Refusal::Clashes(_))
+        ));
+    }
+
+    #[test]
+    fn problems_come_and_go_with_their_saved_entries() {
+        let saved = r#"[
+            {"action":"mail.gone","keys":"Q"},
+            {"action":"mail.star","keys":"E"},
+            {"action":"calendar.newEvent","keys":"Ctrl+N"},
+            {"action":"mail.star","keys":"Ctrl+Nope"},
+            {"keys":"Q"}
+        ]"#;
+        let mut map = Keymap::load(LINUX, saved);
+        let reasons: Vec<_> = map.problems().iter().map(|p| p.reason).collect();
+        assert_eq!(
+            reasons,
+            [
+                "unknown_action",
+                "clash",
+                "duplicate_built_in",
+                "unknown_key",
+                "unreadable"
+            ]
+        );
+        assert_eq!(
+            map.problems()[1].clash.as_ref().map(|c| c.action),
+            Some("mail.archive")
+        );
+        let all = map.saved();
+        let (problem, kept) = map.remove_problem(1).unwrap();
+        assert_eq!(problem.keys, "E");
+        assert!(!map.saved().contains(r#""keys":"E""#));
+        assert_eq!(map.problems().len(), 4);
+        map.restore_problem(1, problem, kept);
+        assert_eq!(map.saved(), all);
+        assert!(map.remove_problem(9).is_none());
+        // Remove N: every entry that did not load goes; the working keys stay.
+        map.add("mail.archive", "Y", false).unwrap();
+        map.clear_problems();
+        assert!(map.problems().is_empty());
+        assert_eq!(map.saved(), r#"[{"action":"mail.archive","keys":"Y"}]"#);
+    }
+
+    #[test]
+    fn a_reset_keeps_problems_and_saved_entries_in_step() {
+        // An entry that names an action but does not read as one (a number for its keys): its
+        // problem has no action, its saved entry has one.
+        let saved = r#"[{"action":"mail.star","keys":5},{"action":"mail.star","keys":"E"},{"action":"mail.gone","keys":"Q"}]"#;
+        let mut map = Keymap::load(LINUX, saved);
+        assert_eq!(map.problems().len(), 3);
+        map.reset("mail.star");
+        assert_eq!(map.problems().len(), 1);
+        assert_eq!(map.problems()[0].action, "mail.gone");
+        assert_eq!(map.saved(), r#"[{"action":"mail.gone","keys":"Q"}]"#);
+    }
+
+    #[test]
+    fn the_whole_text_has_its_own_reasons() {
+        assert_eq!(
+            Keymap::load(LINUX, "[{").problems()[0].reason,
+            "saved_unreadable"
+        );
+        assert_eq!(
+            Keymap::load(LINUX, "[42]").problems()[0].reason,
+            "unreadable"
+        );
     }
 
     #[test]

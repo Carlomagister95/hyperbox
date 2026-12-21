@@ -24,6 +24,9 @@ Rectangle {
     // In the lede's place, for a lede with an icon (an agent's "Connected · used just now").
     property alias ledeContent: ledeSlot.data
     default property alias groups: column.data
+    // The space between the title and the first group; a page that starts with a field (the
+    // Keyboard page's search) puts its own.
+    property int groupsTop: 40
     readonly property alias flickable: flick
     readonly property bool narrow: width < 640
 
@@ -169,7 +172,7 @@ Rectangle {
             ColumnLayout {
                 id: column
                 Layout.fillWidth: true
-                Layout.topMargin: 40
+                Layout.topMargin: root.groupsTop
                 spacing: 48
             }
         }

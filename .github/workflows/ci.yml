@@ -2,21 +2,18 @@
 # tools/ci.py: the same checks as `hb.py gate` on a developer's machine, on the crates the change
 # touched and the crates that use them.
 #
-#   pull_request  On GitHub's own runner, for every pull request, forks too: formatting, and
-#                 clippy and the tests of the changed plain Rust crates (no Qt). Quick feedback;
-#                 it runs no code on our machines.
-#   merge_group   The merge queue: the pull request merged on top of main as it will land. The
-#                 whole gate (clippy, tests, the QML tests that use what changed) on our runner,
-#                 in a container with a warm cache. main moves only when this passes.
-#   push to main  The whole gate on main itself, every QML test too, so a break shows at once
-#                 and the cache follows main. The same each night (schedule).
+#   pull_request  From a branch of this repo: the gate on our runner, on the pull request merged
+#                 onto main (clippy, tests, the QML tests that use what changed), in a container
+#                 with a warm cache. From a fork: GitHub's own runner, formatting and the plain
+#                 Rust crates (no Qt); fork code never runs on our machines.
+#   push to main  The whole gate on main itself, every QML test too, so a break between two pull
+#                 requests shows at once, and the cache follows main. The same each night.
 #
-# `ci-ok` is the one check the merge queue requires.
+# `ci-ok` is the one required check: a pull request merges only when it passes.
 name: CI
 on:
   pull_request:
     branches: [main]
-  merge_group:
   push:
     branches: [main]
   schedule:
@@ -32,10 +29,10 @@ env:
   # The same version as packaging/ci/Dockerfile.
   RUST_VERSION: "1.95.0"
 jobs:
-  # Pull requests: GitHub's runner, never ours. Fork code must not run where Plane and the release
-  # keys live.
+  # Pull requests from forks: GitHub's runner, never ours. Fork code must not run where Plane and
+  # the release keys live.
   quick:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -60,9 +57,9 @@ jobs:
       - name: Checks
         run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
 
-  # The merge queue and main: the whole gate on our runner.
+  # Pull requests from our own branches, and main: the gate on our runner.
   gate:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, Linux, X64, hyperbox-ci]
     timeout-minutes: 60
     steps:
@@ -82,9 +79,10 @@ jobs:
           echo "TARGET=/cache/target-$hash" >> "$GITHUB_ENV"
       - name: Gate
         env:
-          # The queue checks the change against the main it lands on; main checks everything.
-          BASE: ${{ github.event.merge_group.base_sha }}
-          FULL: ${{ github.event_name != 'merge_group' && '--full' || '' }}
+          # A pull request checks what it changes (its checkout is the merge onto main); main
+          # and the nightly run check everything.
+          BASE: ${{ github.event.pull_request.base.sha }}
+          FULL: ${{ github.event_name != 'pull_request' && '--full' || '' }}
         run: |
           # Rootless Podman: the container runs as the runner's user, inside the runner service,
           # whose limits (15 GB, 10 CPUs) keep it from the memory of the other services there.

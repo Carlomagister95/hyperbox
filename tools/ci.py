@@ -132,7 +132,7 @@ def main():
     tests = "not test(qml_tests)" + (quick if args.no_qt else "")
     test = (["cargo", "nextest", "run", "--profile", "ci", *packages(p["crates"]), "-E", tests]
             if nextest else ["cargo", "test", *packages(p["crates"]), "--", "--skip", "qml_tests"])
-    # The merge queue runs the QML tests that use what changed; main and the nightly run all of
+    # A pull request runs the QML tests that use what changed; main and the nightly run all of
     # them (docs/ci.md: on the shared runner a few of the 339 hit timing races in each full run).
     qml = ["python3", "tools/hb.py", "qmltest", "--retry", "--all" if p["full"] else "--changed"]
     if sys.platform == "linux":

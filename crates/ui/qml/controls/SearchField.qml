@@ -34,9 +34,18 @@ T.Control {
     property int problemEnd: -1
     // Called with each key event before the field uses it; true when it used the key.
     property var keyFilter: null
+    // A search by pressed keys (Settings › Keyboard): the field shows the presses as caps (the
+    // keymap's hints of each press) in place of text; the owner reads the keys.
+    property bool keyMode: false
+    property var keyPresses: []
+    // Buttons after the clear button (Settings › Keyboard's key search button).
+    property alias trailing: trailingSlot.data
+    // The buttons at the end as 24 px squares 3 px from the field's edge (top, bottom and right),
+    // for a field whose buttons are its main controls (Settings › Keyboard).
+    property bool insetButtons: false
 
     readonly property alias input: input
-    readonly property bool hasQuery: input.text !== "" || chips.length > 0
+    readonly property bool hasQuery: input.text !== "" || chips.length > 0 || keyPresses.length > 0
     // CSS :focus-within: the clear button counts too.
     readonly property bool showFocus: input.activeFocus || clear.activeFocus || forceState === "focus"
     readonly property bool showHover: hovered || forceState === "hover"
@@ -84,7 +93,7 @@ T.Control {
     hoverEnabled: true
     // .hb-search: padding 0 6px 0 10px inside a 1 px border.
     leftPadding: 11
-    rightPadding: 7
+    rightPadding: insetButtons ? 3 : 7
     topPadding: 1
     bottomPadding: 1
 
@@ -198,8 +207,30 @@ T.Control {
             }
         }
 
+        // A key search: the pressed keys as caps, filling the input's place.
+        Item {
+            visible: root.keyMode
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.leftMargin: 2
+            KeyCaps {
+                visible: root.keyPresses.length > 0
+                anchors.verticalCenter: parent.verticalCenter
+                presses: root.keyPresses
+            }
+            Label {
+                visible: root.keyPresses.length === 0
+                anchors.fill: parent
+                verticalAlignment: Text.AlignVCenter
+                style: Theme.text.control
+                color: Theme.fgSubtle
+                elide: Text.ElideRight
+                text: qsTr("Press keys")
+            }
+        }
         T.TextField {
             id: input
+            visible: !root.keyMode
             Layout.fillWidth: true
             Layout.fillHeight: true
             // Browsers give an <input> 2 px side padding; the approved design has it.
@@ -331,16 +362,29 @@ T.Control {
             }
         }
 
-        IconButton {
-            id: clear
-            visible: root.clearable && root.hasQuery
-            size: "sm"
-            icon.name: "x"
-            text: qsTr("Clear search")
-            kbd: "Esc"
-            onClicked: {
-                root.clearQuery()
-                input.forceActiveFocus(Qt.OtherFocusReason)
+        // The clear button and the owner's buttons: 2 px apart when inset.
+        RowLayout {
+            // From the conditions, not the children's `visible`: a hidden row hides them too.
+            visible: (root.clearable && root.hasQuery) || trailingSlot.children.length > 0
+            spacing: root.insetButtons ? 2 : 8
+            IconButton {
+                id: clear
+                visible: root.clearable && root.hasQuery
+                Layout.preferredWidth: root.insetButtons ? 24 : implicitWidth
+                Layout.preferredHeight: root.insetButtons ? 24 : implicitHeight
+                size: "sm"
+                icon.name: "x"
+                text: qsTr("Clear search")
+                kbd: "Esc"
+                onClicked: {
+                    root.clearQuery()
+                    if (!root.keyMode) input.forceActiveFocus(Qt.OtherFocusReason)
+                }
+            }
+            RowLayout {
+                id: trailingSlot
+                visible: children.length > 0
+                spacing: 2
             }
         }
     }
