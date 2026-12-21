@@ -104,6 +104,7 @@ pub(crate) async fn status(
 ///
 /// Callers should invoke this lazily when the model picker needs choices for the selected backend
 /// and cache the result so repeated refreshes do not create extra sessions.
+#[allow(dead_code)] // Used by ACP backends that read models over ACP instead of a session-free CLI.
 pub(crate) async fn models(
     env: &Env,
     backend: AiBackend,

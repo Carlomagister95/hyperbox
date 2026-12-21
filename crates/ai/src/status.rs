@@ -62,12 +62,6 @@ impl BackendStatus {
         }
     }
 
-    #[allow(dead_code)] // Used by ACP backends added in follow-up PRs.
-    pub(crate) fn with_models(mut self, models: Vec<ModelOption>) -> Self {
-        self.models = models;
-        self
-    }
-
     /// Installed and signed in: Hyperbox can run tasks with it.
     pub fn ready(&self) -> bool {
         self.install.is_some() && self.signed_in == SignIn::Yes
