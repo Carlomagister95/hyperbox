@@ -13,6 +13,21 @@ Measure how much memory a running Hyperbox (or any client) uses, and where it is
 - Compare clients and builds with the same mail, the same scenario, the same display and at the same
   times. Run solo: a build or a capture on the same machine changes the numbers.
 
+## window.py: the real window at start, with a limit
+
+```sh
+python3 tools/mem/window.py            # about two minutes after the build; exit code 1 over the limit
+```
+
+The release app with the demo mail in a headless Weston, a minute after start. The bench and the soak
+load the mail shell alone; this is the only number that holds what Main makes around it (a page made
+at start "for a faster first visit" shows here and nowhere else). When it fails, find the part:
+
+```sh
+python3 tools/hb.py capture crates/app/tests/capture/ItemTree.qml out.png 1440 900 dark   # items per part, hidden parts marked
+python3 tools/qml_objects.py --by file                                                    # QML objects per declaring file
+```
+
 ## memtree.py: the memory of a process tree
 
 ```sh
