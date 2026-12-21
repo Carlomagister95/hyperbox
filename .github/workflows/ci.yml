@@ -18,6 +18,12 @@ on:
   schedule:
     - cron: "30 2 * * *"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Where the gate runs
+        type: choice
+        options: [auto, ours, github]
+        default: auto
 permissions:
   contents: read
 concurrency:
@@ -56,10 +62,47 @@ jobs:
       - name: Checks
         run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
 
-  # Pull requests from our own branches, and main: the gate on our runner.
-  gate:
+  # `runs-on` cannot say "this runner or that one": this job looks if ours is free, and sends the
+  # gate to GitHub's when another job runs on ours or waits for it.
+  pick:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, hyperbox-ci]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      runner: ${{ steps.pick.outputs.runner }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          WANT: ${{ inputs.runner || 'auto' }}
+        run: |
+          ours='["self-hosted","Linux","X64","hyperbox-ci"]'
+          github='"ubuntu-24.04"'
+          # The jobs that are on our runner or wait for it. The release's Windows job uses it too.
+          busy() {
+            for status in in_progress queued; do
+              gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=50" --jq '.workflow_runs[].id'
+            done | sort -u | while read -r run; do
+              gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
+                | select(.status != "completed" and (.labels | any(. == "hyperbox-ci" or . == "hyperbox-win")))
+                | "\(.status): \(.name) \(.html_url)"'
+            done
+          }
+          case "$WANT" in
+            ours) runner=$ours ;;
+            github) runner=$github ;;
+            *) jobs=$(busy); echo "${jobs:-our runner is free}"
+               if [ -n "$jobs" ]; then runner=$github; else runner=$ours; fi ;;
+          esac
+          echo "runner=$runner" | tee -a "$GITHUB_OUTPUT"
+
+  # Pull requests from our own branches, and main: the gate, on the runner that `pick` chose.
+  gate:
+    needs: pick
+    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -95,12 +138,14 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [quick, gate]
+    needs: [quick, pick, gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: All checks passed
+        # One of the two ran and passed. A skipped gate alone (its `pick` failed) is no pass.
         run: |
-          for result in "${{ needs.quick.result }}" "${{ needs.gate.result }}"; do
-            case "$result" in success|skipped) ;; *) echo "a check did not pass: $result"; exit 1 ;; esac
-          done
+          case "${{ needs.quick.result }} ${{ needs.pick.result }} ${{ needs.gate.result }}" in
+            "success skipped skipped" | "skipped success success") ;;
+            *) echo "a check did not pass: quick ${{ needs.quick.result }}, pick ${{ needs.pick.result }}, gate ${{ needs.gate.result }}"; exit 1 ;;
+          esac
