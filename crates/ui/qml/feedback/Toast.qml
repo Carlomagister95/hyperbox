@@ -24,6 +24,9 @@ T.Popup {
     id: control
 
     property string message
+    // The message as a sentence with keys (KeyText markup: "Hyperbox removed ⟦Y⟧ from Archive"),
+    // drawn in place of `message`; `message` is then what screen readers hear.
+    property string keyMessage
     // "" | "error" | "inverse"
     property string tone: ""
     readonly property bool error: tone === "error"
@@ -260,8 +263,20 @@ T.Popup {
                     Layout.alignment: control.wraps ? Qt.AlignTop : Qt.AlignVCenter
                     spacing: 0
 
+                    KeyText {
+                        visible: control.keyMessage !== ""
+                        Layout.alignment: Qt.AlignVCenter
+                        style: Theme.text.control
+                        lineHeight: Theme.px(20)
+                        color: control.inverse ? Theme.fgOnPrimary : Theme.fg
+                        keyColor: Theme.surfaceRaisedHover
+                        thenColor: Theme.fgMuted
+                        text: control.keyMessage
+                        Accessible.ignored: true
+                    }
                     Label {
                         id: messageLabel
+                        visible: control.keyMessage === ""
                         Layout.fillWidth: control.wraps
                         Layout.alignment: control.wraps ? Qt.AlignTop : Qt.AlignVCenter
                         // .hb-toast--error .hb-toast__text: 13px/18px, padding 3px 0, two lines at most.

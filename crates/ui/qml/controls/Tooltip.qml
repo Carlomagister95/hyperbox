@@ -9,6 +9,10 @@ T.ToolTip {
 
     // Space-separated keys, shown as Kbd after the text.
     property string kbd
+    // A sentence with keys in it (KeyText markup: "Remove ⟦Y⟧ from Archive") in place of `text`.
+    property string keyText
+    // Over a hovered row (Settings › Keyboard): one step above the row's hover, with an edge.
+    property bool onRow: false
 
     // delay-tooltip, or 0 while another tooltip is open (the hand-off). Counted from aboutToShow, so
     // the hand-off also works during the fade-in; released on close and when the control is destroyed
@@ -50,18 +54,30 @@ T.ToolTip {
             implicitWidth: Math.round(Math.max(implicitBackgroundWidth + leftInset + rightInset, implicitContentWidth + leftPadding + rightPadding))
             implicitHeight: Math.round(Math.max(implicitBackgroundHeight + topInset + bottomInset, implicitContentHeight + topPadding + bottomPadding))
             // .hb-tooltip: height 28, padding 0 6px 0 10px, gap 8.
-            leftPadding: 10
-            rightPadding: 6
-            topPadding: 0
-            bottomPadding: 0
+            leftPadding: control.keyText !== "" ? 8 : 10
+            rightPadding: control.keyText !== "" ? 8 : 6
+            topPadding: control.keyText !== "" ? 3 : 0
+            bottomPadding: control.keyText !== "" ? 3 : 0
 
             // A Row: the tooltip's width comes from this sequence, and a layout would round it up.
             contentItem: Row {
                 spacing: 8
                 Label {
+                    visible: control.keyText === ""
                     anchors.verticalCenter: parent.verticalCenter
                     style: Theme.text.labelSm
                     text: control.text
+                }
+                // The keys take the tooltip's cap face; "then" is fg-muted, for AAA on the tooltip.
+                KeyText {
+                    visible: control.keyText !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    style: Theme.text.labelSm
+                    lineHeight: Theme.px(20)
+                    color: Theme.fg
+                    keyColor: control.onRow ? Theme.rowTooltipKey : Theme.surfaceRaisedHover
+                    thenColor: Theme.fgMuted
+                    text: control.keyText
                 }
                 Kbd {
                     visible: control.kbd !== ""
@@ -77,7 +93,15 @@ T.ToolTip {
                 implicitHeight: 28
                 level: Theme.shadow.popover
                 radius: Theme.radiusMd
-                color: Theme.surfaceRaised
+                color: control.onRow ? Theme.rowTooltip : Theme.surfaceRaised
+                Rectangle {
+                    visible: control.onRow
+                    anchors.fill: parent
+                    radius: Theme.radiusMd
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Theme.rowControlEdge
+                }
             }
         }
     }

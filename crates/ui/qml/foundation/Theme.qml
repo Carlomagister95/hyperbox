@@ -45,6 +45,12 @@ QtObject {
     readonly property color islandHover: inverted ? _palette.invertedIslandHover : _palette.islandHover
     readonly property color islandSelected: inverted ? _palette.invertedIslandSelected : _palette.islandSelected
     readonly property color islandPressed: inverted ? _palette.invertedIslandPressed : _palette.islandPressed
+    readonly property color rowControlHover: _palette.rowControlHover
+    readonly property color rowControlPressed: _palette.rowControlPressed
+    readonly property color rowControlEdge: _palette.rowControlEdge
+    readonly property color rowTooltip: _palette.rowTooltip
+    readonly property color rowTooltipKey: _palette.rowTooltipKey
+    readonly property color keyMatch: _palette.keyMatch
     readonly property color controlThumb: _palette.controlThumb
     readonly property color line: _palette.line
     readonly property color lineStrong: _palette.lineStrong
@@ -367,6 +373,12 @@ QtObject {
             islandHover: "#202124",
             islandSelected: "#252528",
             islandPressed: "#29292d",
+            rowControlHover: "#37373a",
+            rowControlPressed: "#444548",
+            rowControlEdge: "#4f4f53",
+            rowTooltip: "#3e3e42",
+            rowTooltipKey: "#17171a",
+            keyMatch: "#2c2c2f",
             invertedChrome: "#252528",
             invertedChromeHover: "#2d2d31",
             invertedChromeSelected: "#353538",
@@ -515,6 +527,12 @@ QtObject {
             islandHover: "#eeeef1",
             islandSelected: "#e3e3e6",
             islandPressed: "#d9d9dc",
+            rowControlHover: "#d9d9dc",
+            rowControlPressed: "#cdcdd0",
+            rowControlEdge: "#bdbdc0",
+            rowTooltip: "#ffffff",
+            rowTooltipKey: "#f9f9fc",
+            keyMatch: "#eeeef1",
             invertedChrome: "#eaeaed",
             invertedChromeHover: "#f1f1f4",
             invertedChromeSelected: "#ffffff",
@@ -663,6 +681,12 @@ QtObject {
             islandHover: "#1c231e",
             islandSelected: "#212723",
             islandPressed: "#252c27",
+            rowControlHover: "#323934",
+            rowControlPressed: "#404742",
+            rowControlEdge: "#4b524d",
+            rowTooltip: "#39403c",
+            rowTooltipKey: "#131915",
+            keyMatch: "#282e2a",
             invertedChrome: "#212723",
             invertedChromeHover: "#29302b",
             invertedChromeSelected: "#313733",
@@ -811,6 +835,12 @@ QtObject {
             islandHover: "#eaf1ec",
             islandSelected: "#dfe6e1",
             islandPressed: "#d5dbd6",
+            rowControlHover: "#d5dbd6",
+            rowControlPressed: "#c9cfcb",
+            rowControlEdge: "#b9bfbb",
+            rowTooltip: "#fafffc",
+            rowTooltipKey: "#f5fbf7",
+            keyMatch: "#eaf1ec",
             invertedChrome: "#e5ece7",
             invertedChromeHover: "#edf4ef",
             invertedChromeSelected: "#fafffc",

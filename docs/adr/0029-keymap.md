@@ -34,6 +34,7 @@ People asked to change the app's keys. Before this, about 120 `Shortcut` items a
 ## Consequences
 - A new key, or a key hint, names an action of the table; a new action goes in the table with its scopes, and the test shows a clash at once.
 - Changing a built-in key is one line, and every shortcut, hint, sheet and menu follows.
-- The settings page to change keys is the next step: its design comes first (Settings › Keyboard on the canvas).
+- Settings › Keyboard (2026-12-21, artboards Settings2Keyboard*) changes the person's own keys. The page asks the engine before each change: `check` runs every rule of `add` and writes nothing (an `add` calls it, so the two cannot differ), `press_text` turns a key event into one press, and the kit's `KeyRecorder` accepts the ShortcutOverride of every key while a row records, so no shortcut runs. Undo is one level: the bridge keeps a copy of the keymap from before a remove, a replace, a reset or a removed problem, and a plain add drops it.
+- A saved entry that did not load keeps its problem and its saved text side by side (`problems[i]` belongs to `kept[i]`): a reset of an action and `remove_problem` take both together. The whole saved text has its own reasons (`saved_unreadable`, `saved_too_long`), and a key that the action now has built in is `duplicate_built_in`.
 - On macOS a menu bar item takes an action's first key; a `KeyAction` with `firstKeyInMenu` takes its other keys.
 - A control that reads its keys also tries a digit or symbol key without Shift, as Qt's shortcuts do (Ctrl 0 on an AZERTY keyboard is Ctrl Shift à).

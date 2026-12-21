@@ -22,14 +22,21 @@ T.Button {
     property string forceState: ""
     // On a card (message card, reply bar): hover and pressed use the card fills, as in CSS.
     property bool onCard: false
+    // In a hovered row of keys (Settings › Keyboard: the + and the ×): the row-control fills with a
+    // 1 px inset edge, and an inset focus ring inside the button's own box.
+    property bool onRow: false
+    // The tooltip as a sentence with keys (Tooltip.keyText), and where it sits on the control's
+    // edge: "center", "start" (its left edge on the button's) or "end" (its right edge).
+    property string tooltipKeyText
+    property string tooltipAlign: "center"
     // In the sidebar or the rail: hover, pressed and on use the navigation colors (islands chrome).
     property bool onNav: false
     // On an inverted card (a call-to-action toast): fg-on-primary, the pressed primary fill under the pointer.
     property bool onInverse: false
     // False when the part around it draws the focus ring (a collapsed MessageCard rings the card).
     property bool ownFocusRing: true
-    readonly property color hoverFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
-    readonly property color pressedFill: onInverse ? Theme.primaryActive : onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
+    readonly property color hoverFill: onInverse ? Theme.primaryActive : onRow ? Theme.rowControlHover : onCard ? Theme.surfaceCardHover : onNav ? Theme.navHover : Theme.surfaceHover
+    readonly property color pressedFill: onInverse ? Theme.primaryActive : onRow ? Theme.rowControlPressed : onCard ? Theme.surfaceCardPressed : onNav ? Theme.navPressed : Theme.surfacePressed
 
     readonly property bool showHover: hovered || forceState === "hover"
     readonly property bool showActive: down || forceState === "active"
@@ -69,9 +76,27 @@ T.Button {
              : control.active ? (control.onNav ? Theme.navSelected : Theme.surfaceSelected) : "transparent"
         StateFade on color { instant: () => control.showHover || control.showActive }
 
-        FocusRing {
-            visible: (control.visualFocus && control.ownFocusRing) || control.forceState === "focus"
+        // In a row: a 1 px inset edge under the pointer and while pressed.
+        Rectangle {
+            visible: control.onRow && control.enabled && (control.showHover || control.showActive)
+            anchors.fill: parent
             radius: parent.radius
+            color: "transparent"
+            border.width: 1
+            border.color: Theme.rowControlEdge
+        }
+        FocusRing {
+            visible: !control.onRow && ((control.visualFocus && control.ownFocusRing) || control.forceState === "focus")
+            radius: parent.radius
+        }
+        // In a row: the ring inside the button's own box, so it never touches a cap.
+        Rectangle {
+            visible: control.onRow && ((control.visualFocus && control.ownFocusRing) || control.forceState === "focus")
+            anchors.fill: parent
+            radius: parent.radius
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accentSolid
         }
     }
 
@@ -106,6 +131,10 @@ T.Button {
             visible: control.tooltipWanted
             text: control.tooltip !== "" ? control.tooltip : control.text
             kbd: control.enabled ? control.kbd : ""
+            keyText: control.tooltipKeyText
+            onRow: control.onRow
+            x: control.tooltipAlign === "start" ? 0 : control.tooltipAlign === "end" ? control.width - width
+                : Math.round((control.width - width) / 2)
             y: control.tooltipAbove ? -height - Theme.space2 : control.height + Theme.space2
         }
     }

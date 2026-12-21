@@ -282,21 +282,18 @@ impl Chord {
     /// Shift Tab arrives as Backtab, with or without the Shift flag.
     pub fn from_qt(code: i32, modifiers: i32) -> Option<Chord> {
         let key = Key::from_qt(code)?;
-        let mut mods = Mods::NONE;
-        for (flag, m) in [
-            (0x0400_0000, Mods::CTRL),
-            (0x0800_0000, Mods::ALT),
-            (0x0200_0000, Mods::SHIFT),
-            (0x1000_0000, Mods::META),
-        ] {
-            if modifiers & flag != 0 {
-                mods = mods.with(m);
-            }
-        }
+        let mut mods = mods_of_flags(modifiers);
         if code == 0x0100_0002 {
             mods = mods.with(Mods::SHIFT);
         }
         Some(Chord { mods, key })
+    }
+
+    /// The design's text of this press: `Ctrl Shift L`.
+    fn hint(self) -> String {
+        let mut caps: Vec<String> = self.mod_words().map(str::to_owned).collect();
+        caps.push(self.key.word());
+        caps.join(" ")
     }
 
     fn mod_words(self) -> impl Iterator<Item = &'static str> {
@@ -347,6 +344,87 @@ impl Chord {
         }
         Ok(chord)
     }
+}
+
+/// One key press of a key event, as a recorder takes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Press {
+    /// A press a key can have: its portable text (`Ctrl+Shift+7`) and its hint (`Ctrl Shift 7`).
+    Key { keys: String, hint: String },
+    /// A modifier alone (Ctrl, Shift…): the modifiers held, as the design writes them (`Ctrl`).
+    ModifiersOnly { hint: String },
+    /// A key no binding can name (é, a media key).
+    Unknown,
+}
+
+/// Qt's key codes of the modifier keys, and the modifier each is.
+const MODIFIER_KEYS: [(i32, Mods); 7] = [
+    (0x0100_0020, Mods::SHIFT),
+    (0x0100_0021, Mods::CTRL),
+    (0x0100_0022, Mods::META),
+    (0x0100_0023, Mods::ALT),
+    (0x0100_1103, Mods::ALT),
+    (0x0100_0053, Mods::META),
+    (0x0100_0054, Mods::META),
+];
+
+/// The press of a key event (Qt's key code and modifier flags). A symbol typed with Shift and no
+/// other modifier keeps its symbol (`?`, `#`); with Ctrl, Alt or Meta it is its US key with Shift
+/// (`Ctrl Shift 7`, as the built-in keys write it). Shift Tab arrives as Backtab.
+pub fn press_text(code: i32, modifiers: i32) -> Press {
+    let held = mods_of_flags(modifiers);
+    if let Some((_, own)) = MODIFIER_KEYS.iter().find(|(c, _)| *c == code) {
+        let chord_words = [
+            (Mods::CTRL, "Ctrl"),
+            (Mods::ALT, "Alt"),
+            (Mods::SHIFT, "Shift"),
+            (Mods::META, "Meta"),
+        ];
+        let all = held.with(*own);
+        let hint: Vec<&str> = chord_words
+            .iter()
+            .filter(|(m, _)| all.contains(*m))
+            .map(|(_, w)| *w)
+            .collect();
+        return Press::ModifiersOnly {
+            hint: hint.join(" "),
+        };
+    }
+    let Some(mut chord) = Chord::from_qt(code, modifiers) else {
+        return Press::Unknown;
+    };
+    if let Key::Char(c) = chord.key
+        && chord.mods.contains(Mods::SHIFT)
+        && let Some((_, base)) = SHIFTED.iter().find(|(shifted, _)| *shifted == c)
+        && !chord.mods.without(Mods::SHIFT).is_empty()
+    {
+        chord.key = Key::Char(*base);
+    } else if let Key::Char(c) = chord.key
+        && chord.mods == Mods::SHIFT
+        && SHIFTED.iter().any(|(shifted, _)| *shifted == c)
+    {
+        chord.mods = Mods::NONE;
+    }
+    let keys = Sequence::single(chord);
+    Press::Key {
+        keys: keys.to_string(),
+        hint: keys.hint(),
+    }
+}
+
+fn mods_of_flags(modifiers: i32) -> Mods {
+    let mut mods = Mods::NONE;
+    for (flag, m) in [
+        (0x0400_0000, Mods::CTRL),
+        (0x0800_0000, Mods::ALT),
+        (0x0200_0000, Mods::SHIFT),
+        (0x1000_0000, Mods::META),
+    ] {
+        if modifiers & flag != 0 {
+            mods = mods.with(m);
+        }
+    }
+    mods
 }
 
 fn mods_of(word: &str) -> Option<Mods> {
@@ -425,15 +503,13 @@ impl Sequence {
 
     /// The design's text: caps with spaces, chord after chord (`Ctrl Shift L`, `G I`).
     pub fn hint(&self) -> String {
-        self.0
-            .iter()
-            .map(|c| {
-                let mut caps: Vec<String> = c.mod_words().map(str::to_owned).collect();
-                caps.push(c.key.word());
-                caps.join(" ")
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
+        self.presses().join(" ")
+    }
+
+    /// Each press as the design writes it (`["G", "I"]`, `["Ctrl Shift L"]`): a page shows "then"
+    /// between them.
+    pub fn presses(&self) -> Vec<String> {
+        self.0.iter().map(|c| c.hint()).collect()
     }
 
     /// The texts Qt's Shortcut takes, in portable form: one per spelling of Enter (Return, and
@@ -612,5 +688,55 @@ mod tests {
         // A bare modifier press and an unknown key are no chord.
         assert_eq!(Chord::from_qt(0x0100_0021, CTRL), None);
         assert_eq!(Chord::from_qt(0xe9, 0), None);
+    }
+
+    #[test]
+    fn writes_each_press() {
+        assert_eq!(seq("G,I").presses(), ["G", "I"]);
+        assert_eq!(seq("Ctrl+Shift+L").presses(), ["Ctrl Shift L"]);
+        assert_eq!(seq("Ctrl+,,G").presses(), ["Ctrl ,", "G"]);
+    }
+
+    #[test]
+    fn a_recorder_reads_one_press_of_a_key_event() {
+        const CTRL: i32 = 0x0400_0000;
+        const SHIFT: i32 = 0x0200_0000;
+        const ALT: i32 = 0x0800_0000;
+        let key = |keys: &str, hint: &str| Press::Key {
+            keys: keys.into(),
+            hint: hint.into(),
+        };
+        assert_eq!(press_text(0x41, CTRL), key("Ctrl+A", "Ctrl A"));
+        assert_eq!(press_text(0x67, 0), key("G", "G"));
+        // A symbol with Shift alone keeps its symbol; with Ctrl it is its key with Shift.
+        assert_eq!(press_text(0x3f, SHIFT), key("?", "?"));
+        assert_eq!(press_text(0x23, SHIFT), key("#", "#"));
+        assert_eq!(
+            press_text(0x26, CTRL | SHIFT),
+            key("Ctrl+Shift+7", "Ctrl Shift 7")
+        );
+        assert_eq!(
+            press_text(0x0100_0002, SHIFT),
+            key("Shift+Tab", "Shift Tab")
+        );
+        assert_eq!(
+            press_text(0x0100_0005, CTRL),
+            key("Ctrl+Return", "Ctrl Enter")
+        );
+        // A modifier alone: the held modifiers, its own too (some systems leave its flag out).
+        assert_eq!(
+            press_text(0x0100_0021, 0),
+            Press::ModifiersOnly {
+                hint: "Ctrl".into()
+            }
+        );
+        assert_eq!(
+            press_text(0x0100_0020, CTRL | ALT),
+            Press::ModifiersOnly {
+                hint: "Ctrl Alt Shift".into()
+            }
+        );
+        assert_eq!(press_text(0xe9, 0), Press::Unknown);
+        assert_eq!(press_text(0x0100_0080, 0), Press::Unknown);
     }
 }
