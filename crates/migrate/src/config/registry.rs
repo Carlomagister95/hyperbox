@@ -493,6 +493,8 @@ mod tests {
         let tree = RegTree::parse(&utf16_export(EXPORT_TEXT)).unwrap();
         let work = "16.0\\Outlook\\Profiles\\Work";
         assert_eq!(tree.keys(""), ["16.0"]);
+        // The parent keys that the export does not list are in the tree, as in the registry.
+        assert!(tree.keys.contains_key("16.0\\outlook"));
         assert_eq!(tree.keys("16.0\\OUTLOOK\\profiles"), ["Work"]);
         assert_eq!(tree.text(work, "name").as_deref(), Some("a \"quoted\" \\ name"));
         assert_eq!(tree.number(work, "Port"), Some(993));
