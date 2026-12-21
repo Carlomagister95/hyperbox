@@ -19,6 +19,7 @@ ColumnLayout {
     property string provider: "Gmail"
     property bool gravatar: false
     property bool companyLogos: false
+    property string senderFaces: "initials"
     property ThreadReader reader
     // The reader's scrolling page: mail pages exist only near its visible part.
     property Flickable flickable
@@ -904,6 +905,7 @@ ColumnLayout {
                 email: card.kept ? root.photoEmail(card.message) : ""
                 gravatar: root.gravatar
                 companyLogos: root.companyLogos
+                faces: root.senderFaces
             }
             email: message ? message.to_line : ""
             draft: message?.draft === true
@@ -1194,9 +1196,9 @@ ColumnLayout {
                 onUnfoldClicked: group.unfold(false)
                 onUnfoldAllClicked: group.unfold(true)
             }
-            SenderPhoto { id: face0; accountId: root.accountId; email: group.foldSenders[0]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
-            SenderPhoto { id: face1; accountId: root.accountId; email: group.foldSenders[1]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
-            SenderPhoto { id: face2; accountId: root.accountId; email: group.foldSenders[2]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos }
+            SenderPhoto { id: face0; accountId: root.accountId; email: group.foldSenders[0]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
+            SenderPhoto { id: face1; accountId: root.accountId; email: group.foldSenders[1]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
+            SenderPhoto { id: face2; accountId: root.accountId; email: group.foldSenders[2]?.email ?? ""; gravatar: root.gravatar; companyLogos: root.companyLogos; faces: root.senderFaces }
             NumberAnimation {
                 id: foldOut
                 target: fold

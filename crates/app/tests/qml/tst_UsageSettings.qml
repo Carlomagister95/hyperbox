@@ -51,6 +51,7 @@ Item {
                   appearance.setValue("theme", "custom:3f2a")
                   appearance.setValue("density", "comfortable")
                   privacy.setValue("blockRemoteImages", false)
+                  privacy.setValue("senderFaces", "pixel-art-neutral")
                   ai.setValue("model", "claude-opus-5-5")
               } },
             { what: "a change reaches the next reading, as a choice, a switch or a count", then: () => {
@@ -66,10 +67,12 @@ Item {
                   check(s.spelling === "chosen", "a chosen language, never its code, got " + s.spelling)
                   check(s.theme === "custom", "the theme's kind, never its id, got " + s.theme)
                   check(s.density === "comfortable" && s.remote_images === true, "the look and privacy changes")
+                  check(s.sender_faces === "pixel_art", "the face style, got " + s.sender_faces)
                   for (const key of ["internalDomains", "undoSend", "defaultReply", "snippets", "spelling"]) compose.setValue(key, undefined)
                   appearance.setValue("theme", undefined)
                   appearance.setValue("density", undefined)
                   privacy.setValue("blockRemoteImages", undefined)
+                  privacy.setValue("senderFaces", undefined)
                   ai.setValue("model", undefined)
               } }
         ]

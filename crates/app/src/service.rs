@@ -742,7 +742,7 @@ impl Service {
         Ok(())
     }
 
-    /// Fetches the Account's photo from Gravatar when the privacy switch is on and the app is
+    /// Fetches the Account's photo from Gravatar when Gravatar photos are on and the app is
     /// online. Returns `Ok(true)` when a photo was saved, `Ok(false)` when Gravatar has none.
     pub async fn fetch_account_avatar(
         &self,
@@ -763,7 +763,7 @@ impl Service {
         let dir = self.avatar_dir();
         if !gravatar_enabled {
             return Err(Error::Invalid(
-                "Turn on Gravatar photos in Privacy settings to fetch a photo, or choose an image from your computer."
+                "Turn on Gravatar photos in General settings to fetch a photo, or choose an image from your computer."
                     .into(),
             ));
         }

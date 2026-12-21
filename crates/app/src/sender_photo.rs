@@ -14,6 +14,7 @@ pub mod qobject {
         #[qproperty(QString, email)]
         #[qproperty(bool, company_logos, cxx_name = "companyLogos")]
         #[qproperty(bool, gravatar)]
+        #[qproperty(QString, faces)]
         #[qproperty(QString, source, READ, NOTIFY)]
         type SenderPhoto = super::SenderPhotoRust;
     }
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use hyperbox_avatars::{DesktopContacts, Policy, Resolver};
+use hyperbox_avatars::{DesktopContacts, FaceStyle, Policy, Resolver};
 use hyperbox_core::contract::model::AccountId;
 use hyperbox_sync::AccountState;
 use tokio::sync::{OnceCell, oneshot};
@@ -69,6 +70,7 @@ struct PhotoKey {
     email: String,
     company_logos: bool,
     gravatar: bool,
+    faces: Option<FaceStyle>,
 }
 
 // Qt implicitly shares the QString. A small working set skips disk and PNG encoding when
@@ -115,6 +117,7 @@ pub struct SenderPhotoRust {
     email: QString,
     company_logos: bool,
     gravatar: bool,
+    faces: QString,
     source: QString,
     pending: bool,
     generation: u64,
@@ -130,7 +133,10 @@ impl cxx_qt::Initialize for qobject::SenderPhoto {
         self.as_mut()
             .on_company_logos_changed(Self::invalidate)
             .release();
-        self.on_gravatar_changed(Self::invalidate).release();
+        self.as_mut()
+            .on_gravatar_changed(Self::invalidate)
+            .release();
+        self.on_faces_changed(Self::invalidate).release();
     }
 }
 
@@ -139,7 +145,7 @@ impl qobject::SenderPhoto {
         self.as_mut().rust_mut().generation += 1;
         self.as_mut().rust_mut().cancel.take();
         self.as_mut().show(QString::default());
-        // QML can rebind the account, address and privacy switches in the same event.
+        // QML can rebind the account, address and photo settings in the same event.
         if !self.pending {
             self.as_mut().rust_mut().pending = true;
             let _ = self.qt_thread().queue(Self::load);
@@ -170,6 +176,7 @@ impl qobject::SenderPhoto {
             email,
             company_logos: self.company_logos,
             gravatar: self.gravatar,
+            faces: FaceStyle::parse(&self.faces.to_string()),
         };
         if let Some(source) = RecentPhoto::get(&key) {
             self.show(source);
@@ -185,6 +192,7 @@ impl qobject::SenderPhoto {
                 let policy = Policy {
                     logos: key.company_logos,
                     gravatar: key.gravatar,
+                    faces: key.faces,
                     offline: offline
                         || matches!(s.engine.states().get(&id), Some(AccountState::Offline(_))),
                 };
