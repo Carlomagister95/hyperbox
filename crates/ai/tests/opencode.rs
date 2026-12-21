@@ -12,10 +12,17 @@ fn fake_opencode_acp(cases: &str) -> String {
   printf '1.18.21\n'
   exit 0
 fi
+if [ "$1" = "models" ]; then
+  printf '%s\n' "$@" > "$FAKE_LOG/models_args"
+  printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE_LOG/models_config"
+  printf 'opencode/big-pickle\nollama/llama3.2\n'
+  exit 0
+fi
 printf '%s\n' "$@" > "$FAKE_LOG/args"
 pwd > "$FAKE_LOG/cwd"
 printf '%s' "$OPENCODE_CONFIG_CONTENT" > "$FAKE_LOG/config"
 while IFS= read -r line; do
+  printf '%s\n' "$line" >> "$FAKE_LOG/rpc"
   id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
   case "$line" in
 {cases}
@@ -26,7 +33,7 @@ done
 }
 
 #[tokio::test]
-async fn status_reports_version_models_and_disables_user_mcp() {
+async fn status_uses_initialize_only_and_models_reads_cli_without_session() {
     let fake = Fake::new();
     let xdg = fake.root.path().join("xdg");
     std::fs::create_dir_all(xdg.join("opencode")).unwrap();
@@ -46,22 +53,32 @@ async fn status_reports_version_models_and_disables_user_mcp() {
         &fake_opencode_acp(
             r#"    *'"method":"initialize"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"OpenCode","version":"1.18.21"}}}\n' "$id"
-      ;;
-    *'"method":"session/new"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"ses_1","configOptions":[{"id":"model","name":"Model","category":"model","type":"select","currentValue":"opencode/big-pickle","options":[{"value":"opencode/big-pickle","name":"OpenCode/Big Pickle"},{"value":"ollama/llama3.2","name":"ollama/Llama 3.2"}]}]}}\n' "$id"
       ;;"#,
         ),
     );
 
     let env = fake.env().set_var("XDG_CONFIG_HOME", &xdg);
-    let status = driver(AiBackend::OpenCode, env).status().await;
+    let drv = driver(AiBackend::OpenCode, env);
+    let status = drv.status().await;
     assert!(status.ready(), "{status:?}");
     assert_eq!(
         status.install.as_ref().and_then(|i| i.version.as_deref()),
         Some("1.18.21")
     );
+    assert!(status.models.is_empty());
+    let rpc = fake.read("rpc");
+    assert!(rpc.contains("\"method\":\"initialize\""), "{rpc}");
+    assert!(!rpc.contains("\"method\":\"session/new\""), "{rpc}");
+
+    let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
+    assert_eq!(cfg["plugin"], json!([]));
+    assert_eq!(cfg["permission"], json!("deny"));
+    assert_eq!(cfg["mcp"]["user_server"], json!({ "enabled": false }));
+
+    assert!(drv.has_dynamic_models());
+    let models = drv.models().await;
     assert_eq!(
-        status.models,
+        models,
         vec![
             ModelOption {
                 id: None,
@@ -69,19 +86,20 @@ async fn status_reports_version_models_and_disables_user_mcp() {
             },
             ModelOption {
                 id: Some("opencode/big-pickle".into()),
-                name: "OpenCode/Big Pickle".into(),
+                name: "opencode/big-pickle".into(),
             },
             ModelOption {
                 id: Some("ollama/llama3.2".into()),
-                name: "ollama/Llama 3.2".into(),
+                name: "ollama/llama3.2".into(),
             },
         ]
     );
-
-    let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
-    assert_eq!(cfg["plugin"], json!([]));
-    assert_eq!(cfg["permission"], json!("deny"));
-    assert_eq!(cfg["mcp"]["user_server"], json!({ "enabled": false }));
+    let models_cfg: Value = serde_json::from_str(&fake.read("models_config")).unwrap();
+    assert_eq!(models_cfg["plugin"], json!([]));
+    assert_eq!(
+        models_cfg["mcp"]["user_server"],
+        json!({ "enabled": false })
+    );
 }
 
 #[tokio::test]
@@ -91,9 +109,6 @@ async fn status_reports_signed_out_on_auth_error() {
         "opencode",
         &fake_opencode_acp(
             r#"    *'"method":"initialize"'*)
-      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"agentInfo":{"name":"OpenCode","version":"1.18.21"}}}\n' "$id"
-      ;;
-    *'"method":"session/new"'*)
       printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required: run opencode auth login"}}\n' "$id"
       ;;"#,
         ),

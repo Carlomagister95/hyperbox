@@ -3,14 +3,15 @@
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
 use crate::acp::{self, AcpSpec};
 use crate::backend::AiBackend;
 use crate::env::Env;
-use crate::run::Run;
-use crate::status::BackendStatus;
+use crate::run::{Run, run_short};
+use crate::status::{BackendStatus, ModelOption};
 use crate::task::Task;
 use crate::{BoxFuture, Driver};
 
@@ -31,6 +32,39 @@ impl Driver for OpenCode {
             let extra_vars = vec![(OsString::from(CONFIG_CONTENT_VAR), OsString::from(config))];
             let args = acp_args();
             acp::status(&self.env, AiBackend::OpenCode, &args, extra_vars).await
+        })
+    }
+
+    fn has_dynamic_models(&self) -> bool {
+        true
+    }
+
+    fn models(&self) -> BoxFuture<'_, Vec<ModelOption>> {
+        Box::pin(async move {
+            let Some(program) = self.env.find(AiBackend::OpenCode) else {
+                return Vec::new();
+            };
+            let cwd = self
+                .env
+                .work_dir(AiBackend::OpenCode)
+                .unwrap_or_else(|_| std::env::temp_dir());
+            let config = build_config_content(|name| self.env.var(name), None);
+            let mut vars = self.env.vars_for(&program);
+            vars.retain(|(k, _)| k != CONFIG_CONTENT_VAR);
+            vars.push((OsString::from(CONFIG_CONTENT_VAR), OsString::from(config)));
+            match run_short(
+                AiBackend::OpenCode,
+                &program,
+                &["models", "--pure"],
+                &cwd,
+                &vars,
+                Duration::from_secs(8),
+            )
+            .await
+            {
+                Some((Some(0), out)) => parse_models_output(&out),
+                _ => Vec::new(),
+            }
         })
     }
 
@@ -55,6 +89,32 @@ impl Driver for OpenCode {
 
 fn acp_args() -> Vec<OsString> {
     vec![OsString::from("acp"), OsString::from("--pure")]
+}
+
+/// Parses `opencode models --pure` output (`provider/model-id` per line) into model options with
+/// `"Default"` first. Runs without opening an ACP session so no empty session is saved.
+pub(crate) fn parse_models_output(output: &str) -> Vec<ModelOption> {
+    let mut out = vec![ModelOption {
+        id: None,
+        name: "Default".to_owned(),
+    }];
+    let mut seen = BTreeSet::new();
+    for raw in output.lines() {
+        let id = raw.trim();
+        if id.is_empty() || id.contains(char::is_whitespace) || !id.contains('/') {
+            continue;
+        }
+        if seen.insert(id.to_owned()) {
+            out.push(ModelOption {
+                id: Some(id.to_owned()),
+                name: id.to_owned(),
+            });
+        }
+    }
+    if out.len() == 1 {
+        return Vec::new();
+    }
+    out
 }
 
 fn var_from_slice<'a>(vars: &'a [(OsString, OsString)], name: &str) -> Option<&'a OsStr> {
