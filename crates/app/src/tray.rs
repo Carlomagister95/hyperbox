@@ -112,8 +112,8 @@ pub enum Action {
 /// Tray's thread handle. A method with a body is what a platform without that part does.
 pub trait TrayBackend {
     /// Shows the item. `tray` is the Qt object's thread: the backend sends the person's choices
-    /// to it ([`qobject::Tray::chose`]) and, when the item shows later than this call, says so
-    /// ([`qobject::Tray::set_available`]). Returns whether the item shows now.
+    /// to it ([`qobject::Tray::chose`]) and, when the item shows or goes later than this call, says
+    /// so ([`qobject::Tray::set_available`]). Returns whether the item shows now.
     fn start(&mut self, tray: CxxQtThread<qobject::Tray>, words: Words, icon: Icon) -> bool;
 
     fn set_icon(&mut self, icon: Icon);
@@ -177,7 +177,7 @@ impl qobject::Tray {
         };
         let (thread, icon) = (self.qt_thread(), self.icon);
         if self.as_mut().rust_mut().backend.start(thread, words, icon) {
-            self.set_available();
+            self.set_available(true);
         }
     }
 
@@ -208,12 +208,13 @@ impl qobject::Tray {
         self.as_mut().rust_mut().backend.set_shown(shown);
     }
 
-    /// The desktop shows the item.
-    pub fn set_available(mut self: Pin<&mut Self>) {
-        if self.available {
+    /// Whether the desktop shows the item now. It can change during the session (a bar that
+    /// starts after Hyperbox, or restarts).
+    pub fn set_available(mut self: Pin<&mut Self>, available: bool) {
+        if self.available == available {
             return;
         }
-        self.as_mut().rust_mut().available = true;
+        self.as_mut().rust_mut().available = available;
         self.as_mut().available_changed();
     }
 

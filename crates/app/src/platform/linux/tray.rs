@@ -1,6 +1,8 @@
 //! The tray icon on Linux: a StatusNotifierItem over D-Bus (`hyperbox_desktop::linux::tray`), on the
 //! service runtime. The item registers with the desktop's watcher off the GUI thread, so it
-//! shows later than `start`; a glyph asked for while it started shows then.
+//! shows later than `start`; a glyph asked for while it started shows then. `available`
+//! follows the watcher: false until one holds the item (a bar that starts after Hyperbox at
+//! login), and false again while the bar restarts.
 
 use std::sync::{Arc, Mutex};
 
@@ -38,6 +40,7 @@ impl TrayBackend for StatusNotifier {
         self.item.lock().expect(LOCK).icon = icon_at_start;
         let item = self.item.clone();
         let choices = tray.clone();
+        let shown = tray.clone();
         service().spawn(async move {
             let on_action = move |action: TrayAction| {
                 let action = match action {
@@ -48,8 +51,11 @@ impl TrayBackend for StatusNotifier {
                 };
                 let _ = choices.queue(move |tray| tray.chose(action));
             };
-            let shown = match sni::start(text, icon_at_start, on_action).await {
-                Ok(shown) => shown,
+            let on_shown = move |available: bool| {
+                let _ = shown.queue(move |tray| tray.set_available(available));
+            };
+            let started = match sni::start(text, icon_at_start, on_action, on_shown).await {
+                Ok(started) => started,
                 Err(e) => {
                     log::warn!("no tray icon: {e}");
                     return;
@@ -57,14 +63,13 @@ impl TrayBackend for StatusNotifier {
             };
             let wanted = {
                 let mut item = item.lock().expect(LOCK);
-                item.tray = Some(shown.clone());
+                item.tray = Some(started.clone());
                 item.icon
             };
             // A change while the icon was starting.
             if wanted != icon_at_start {
-                shown.show(wanted).await;
+                started.show(wanted).await;
             }
-            let _ = tray.queue(|tray| tray.set_available());
         });
         false
     }

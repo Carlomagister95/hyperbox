@@ -205,6 +205,40 @@ fn a_new_account_is_named_by_the_tenant_of_its_sign_in() {
     }
 }
 
+/// A new Microsoft Account takes the sync window that Settings shows for the other accounts.
+#[test]
+fn a_new_microsoft_account_takes_the_chosen_sync_window() {
+    let test = Test::start("ms-window", LONG, |rt, server, _, _| {
+        rt.block_on(async {
+            code_exchange(server, ADDRESS, "ms-refresh-1").await;
+            refused_refresh(server).await;
+        });
+    });
+    let s = &test.service;
+    let mut other = saved("other@example.com");
+    SyncWindow::Days(365).apply(&mut other.settings);
+    let id = test.block_on(s.engine.add_account(other.clone())).unwrap();
+    s.accounts.send_modify(|map| {
+        map.insert(id, Account { id, ..other });
+    });
+
+    let (open, opened) = opener();
+    let (signed_in, _) = test.block_on(async {
+        tokio::join!(
+            s.sign_in_with_microsoft(None, open),
+            browser(opened, "code=fake")
+        )
+    });
+    signed_in.unwrap();
+    let account = test.block_on(s.add_microsoft_account()).unwrap();
+    assert_eq!(SyncWindow::of(&account), SyncWindow::Days(365));
+    let stored = test
+        .block_on(s.engine.read(|store| store.accounts()))
+        .unwrap();
+    let stored = stored.iter().find(|a| a.id == account.id).unwrap();
+    assert_eq!(SyncWindow::of(stored), SyncWindow::Days(365));
+}
+
 #[test]
 fn microsoft_sign_in_waits_for_add_then_saves_a_graph_account() {
     let test = Test::start("ms-add", LONG, |rt, server, _, _| {

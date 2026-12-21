@@ -1491,6 +1491,7 @@ Item {
         looked: AiBackends.looked
         openUrl: url => root.openUrl(url)
         onLookRequested: AiBackends.refresh()
+        onModelsRequested: id => AiBackends.loadModels(id)
         agents: root.aiAgents
         columns: root.aiColumns
         allowed: Agents.allowed

@@ -32,17 +32,24 @@ pub mod qobject {
         /// Looks for the backends again; the answer comes in `backendsJson`.
         #[qinvokable]
         fn refresh(self: Pin<&mut AiBackends>);
+
+        /// Loads dynamic models for one backend once when the model picker needs them, and keeps
+        /// the answer cached across refreshes.
+        #[qinvokable]
+        #[cxx_name = "loadModels"]
+        fn load_models(self: Pin<&mut AiBackends>, backend_id: &QString);
     }
     impl cxx_qt::Initialize for AiBackends {}
     impl cxx_qt::Threading for AiBackends {}
 }
 
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::QString;
-use hyperbox_ai::{AiBackend, BackendStatus, Env, SignIn};
+use hyperbox_ai::{AiBackend, BackendStatus, Env, ModelOption, SignIn};
 use serde_json::{Value, json};
 
 #[derive(Default)]
@@ -53,6 +60,49 @@ pub struct AiBackendsRust {
     search_path: QString,
     /// The newest look: an older answer that comes late is dropped.
     generation: u64,
+    /// The latest backend statuses, kept so cached dynamic models can update `backends_json`.
+    statuses: Vec<BackendStatus>,
+    /// Non-empty dynamic models already fetched for a backend, kept across status refreshes.
+    models_cache: HashMap<AiBackend, Vec<ModelOption>>,
+    /// Backends whose dynamic model fetch is currently running.
+    models_in_flight: HashSet<AiBackend>,
+    /// The `search_path` that `models_cache` belongs to.
+    models_search_path: String,
+}
+
+impl AiBackendsRust {
+    fn reset_models_cache_if_needed(&mut self, search_path: &str) {
+        if self.models_search_path != search_path {
+            self.models_cache.clear();
+            self.models_in_flight.clear();
+            self.models_search_path = search_path.to_owned();
+        }
+    }
+
+    fn can_start_model_load(&mut self, backend: AiBackend, search_path: &str) -> bool {
+        self.reset_models_cache_if_needed(search_path);
+        !self.models_cache.contains_key(&backend) && !self.models_in_flight.contains(&backend)
+    }
+
+    /// Finishes one dynamic model fetch. Empty answers (timeout, error, not signed in yet) and
+    /// answers for a stale `search_path` are not cached so later retries can fill the picker.
+    fn finish_model_load(
+        &mut self,
+        backend: AiBackend,
+        search_path: &str,
+        current_search_path: &str,
+        models: Vec<ModelOption>,
+    ) -> bool {
+        if current_search_path != search_path {
+            return false;
+        }
+        self.models_in_flight.remove(&backend);
+        if models.is_empty() {
+            return false;
+        }
+        self.models_cache.insert(backend, models);
+        true
+    }
 }
 
 /// The backend's install page (each vendor's own documentation).
@@ -87,7 +137,10 @@ fn state(status: Option<&BackendStatus>) -> &'static str {
 }
 
 /// Every backend, in the order Settings shows, with its status when a look found one.
-fn tools_value(statuses: &[BackendStatus]) -> Value {
+fn tools_value(
+    statuses: &[BackendStatus],
+    cached_models: &HashMap<AiBackend, Vec<ModelOption>>,
+) -> Value {
     Value::Array(
         AiBackend::ALL
             .into_iter()
@@ -97,11 +150,22 @@ fn tools_value(statuses: &[BackendStatus]) -> Value {
                     .and_then(|s| s.install.as_ref())
                     .and_then(|i| i.version.clone())
                     .unwrap_or_default();
-                let models: Vec<Value> = backend
-                    .models()
-                    .iter()
-                    .map(|m| json!({ "id": m.id.unwrap_or(""), "name": m.name }))
-                    .collect();
+                let dynamic = cached_models
+                    .get(&backend)
+                    .filter(|m| !m.is_empty())
+                    .or_else(|| status.map(|s| &s.models).filter(|m| !m.is_empty()));
+                let models: Vec<Value> = if let Some(dynamic) = dynamic {
+                    dynamic
+                        .iter()
+                        .map(|m| json!({ "id": m.id.as_deref().unwrap_or(""), "name": m.name }))
+                        .collect()
+                } else {
+                    backend
+                        .models()
+                        .iter()
+                        .map(|m| json!({ "id": m.id.unwrap_or(""), "name": m.name }))
+                        .collect()
+                };
                 json!({
                     "id": backend.id(),
                     "name": backend.name(),
@@ -158,10 +222,26 @@ fn look(env: Env) -> Vec<BackendStatus> {
     })
 }
 
+/// Dynamic models for one backend, run off the GUI thread.
+fn look_models(driver: Box<dyn hyperbox_ai::Driver>) -> Vec<ModelOption> {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => {
+            log::warn!("ai: no runtime for the model check: {e}");
+            return Vec::new();
+        }
+    };
+    runtime.block_on(async move { driver.models().await })
+}
+
 impl cxx_qt::Initialize for qobject::AiBackends {
     fn initialize(mut self: Pin<&mut Self>) {
+        let empty = HashMap::new();
         self.as_mut().rust_mut().backends_json =
-            QString::from(tools_value(&[]).to_string().as_str());
+            QString::from(tools_value(&[], &empty).to_string().as_str());
     }
 }
 
@@ -172,7 +252,8 @@ impl qobject::AiBackends {
             rust.generation += 1;
             rust.generation
         };
-        let env = env(&self.search_path().to_string());
+        let search_path = self.search_path().to_string();
+        let env = env(&search_path);
         if !self.rust().looking {
             self.as_mut().rust_mut().looking = true;
             self.as_mut().looking_changed();
@@ -183,17 +264,48 @@ impl qobject::AiBackends {
             for s in &statuses {
                 log::info!("ai: {} {}", s.backend.id(), state(Some(s)));
             }
-            let json = tools_value(&statuses).to_string();
-            let _ = qt.queue(move |backends| backends.answer(generation, json));
+            let _ = qt.queue(move |backends| backends.answer(generation, search_path, statuses));
         });
     }
 
-    fn answer(mut self: Pin<&mut Self>, generation: u64, json: String) {
+    fn load_models(mut self: Pin<&mut Self>, backend_id: &QString) {
+        let Some(backend) = AiBackend::from_id(&backend_id.to_string()) else {
+            return;
+        };
+        let search_path = self.search_path().to_string();
+        if !self
+            .as_mut()
+            .rust_mut()
+            .can_start_model_load(backend, &search_path)
+        {
+            return;
+        }
+        let driver = hyperbox_ai::driver(backend, env(&search_path));
+        if !driver.has_dynamic_models() {
+            return;
+        }
+        self.as_mut().rust_mut().models_in_flight.insert(backend);
+        let qt = self.qt_thread();
+        std::thread::spawn(move || {
+            let models = look_models(driver);
+            let _ = qt.queue(move |backends| backends.models_ready(backend, search_path, models));
+        });
+    }
+
+    fn answer(
+        mut self: Pin<&mut Self>,
+        generation: u64,
+        search_path: String,
+        statuses: Vec<BackendStatus>,
+    ) {
         if generation != self.rust().generation {
             return;
         }
         {
             let mut rust = self.as_mut().rust_mut();
+            rust.reset_models_cache_if_needed(&search_path);
+            rust.statuses = statuses;
+            let json = tools_value(&rust.statuses, &rust.models_cache).to_string();
             rust.backends_json = QString::from(json.as_str());
             rust.looked = true;
             rust.looking = false;
@@ -201,6 +313,28 @@ impl qobject::AiBackends {
         self.as_mut().backends_json_changed();
         self.as_mut().looked_changed();
         self.looking_changed();
+    }
+
+    fn models_ready(
+        mut self: Pin<&mut Self>,
+        backend: AiBackend,
+        search_path: String,
+        models: Vec<ModelOption>,
+    ) {
+        let current_search_path = self.search_path().to_string();
+        let changed = {
+            let mut rust = self.as_mut().rust_mut();
+            if rust.finish_model_load(backend, &search_path, &current_search_path, models) {
+                let json = tools_value(&rust.statuses, &rust.models_cache).to_string();
+                rust.backends_json = QString::from(json.as_str());
+                true
+            } else {
+                false
+            }
+        };
+        if changed {
+            self.backends_json_changed();
+        }
     }
 }
 
@@ -217,6 +351,7 @@ mod tests {
                 version: Some("1.2.3".into()),
             }),
             signed_in,
+            models: Vec::new(),
         }
     }
 
@@ -243,7 +378,10 @@ mod tests {
 
     #[test]
     fn every_tool_is_listed_with_its_models() {
-        let value = tools_value(&[status(AiBackend::Codex, true, SignIn::No)]);
+        let value = tools_value(
+            &[status(AiBackend::Codex, true, SignIn::No)],
+            &HashMap::new(),
+        );
         let backends = value.as_array().unwrap();
         assert_eq!(backends.len(), AiBackend::ALL.len());
         assert_eq!(backends[0]["id"], "claude");
@@ -258,5 +396,93 @@ mod tests {
         }
         // No path of the person's reaches the page.
         assert!(!value.to_string().contains("/opt/fake"));
+    }
+
+    #[test]
+    fn dynamic_status_models_override_static_defaults() {
+        let mut s = status(AiBackend::Codex, true, SignIn::Yes);
+        s.models = vec![
+            ModelOption {
+                id: None,
+                name: "Default".into(),
+            },
+            ModelOption {
+                id: Some("dyn-model".into()),
+                name: "Dynamic Model".into(),
+            },
+        ];
+        let value = tools_value(&[s], &HashMap::new());
+        let backends = value.as_array().unwrap();
+        let codex = &backends[1];
+        assert_eq!(codex["models"][0]["id"], "");
+        assert_eq!(codex["models"][1]["id"], "dyn-model");
+        assert_eq!(codex["models"][1]["name"], "Dynamic Model");
+    }
+
+    #[test]
+    fn cached_models_override_static_defaults_across_refreshes() {
+        let s = status(AiBackend::Codex, true, SignIn::Yes);
+        let mut cache = HashMap::new();
+        cache.insert(
+            AiBackend::Codex,
+            vec![
+                ModelOption {
+                    id: None,
+                    name: "Default".into(),
+                },
+                ModelOption {
+                    id: Some("cached-model".into()),
+                    name: "Cached Model".into(),
+                },
+            ],
+        );
+        let value = tools_value(&[s], &cache);
+        let backends = value.as_array().unwrap();
+        let codex = &backends[1];
+        assert_eq!(codex["models"][0]["id"], "");
+        assert_eq!(codex["models"][1]["id"], "cached-model");
+        assert_eq!(codex["models"][1]["name"], "Cached Model");
+    }
+
+    #[test]
+    fn empty_model_answer_is_not_cached_and_can_retry() {
+        let mut state = AiBackendsRust::default();
+        assert!(state.can_start_model_load(AiBackend::Codex, ""));
+        state.models_in_flight.insert(AiBackend::Codex);
+        assert!(!state.can_start_model_load(AiBackend::Codex, ""));
+
+        // Timeout or unauthenticated fetch returns empty: must not cache.
+        assert!(!state.finish_model_load(AiBackend::Codex, "", "", Vec::new()));
+        assert!(state.can_start_model_load(AiBackend::Codex, ""));
+
+        // Subsequent non-empty fetch is cached and blocks redundant reloads.
+        state.models_in_flight.insert(AiBackend::Codex);
+        let fetched = vec![
+            ModelOption {
+                id: None,
+                name: "Default".into(),
+            },
+            ModelOption {
+                id: Some("dyn-1".into()),
+                name: "Dyn 1".into(),
+            },
+        ];
+        assert!(state.finish_model_load(AiBackend::Codex, "", "", fetched));
+        assert!(!state.can_start_model_load(AiBackend::Codex, ""));
+
+        // Stale search_path completion does not overwrite or clear the newer in-flight load.
+        assert!(state.can_start_model_load(AiBackend::Codex, "/other"));
+        state.models_in_flight.insert(AiBackend::Codex);
+        assert!(!state.finish_model_load(
+            AiBackend::Codex,
+            "",
+            "/other",
+            vec![ModelOption {
+                id: Some("stale".into()),
+                name: "Stale".into(),
+            }],
+        ));
+        assert!(!state.can_start_model_load(AiBackend::Codex, "/other"));
+        assert!(!state.models_cache.contains_key(&AiBackend::Codex));
     }
 }

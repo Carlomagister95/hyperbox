@@ -63,24 +63,72 @@ impl Tray {
     }
 }
 
-/// Shows the tray icon. Fails when the session has no tray host (a StatusNotifierWatcher) or no
-/// session bus; the app then keeps its window behavior without a tray.
+/// Shows the tray icon. The item waits for the desktop's tray host (a StatusNotifierWatcher):
+/// at login the bar can start after Hyperbox, and a bar can restart. The item registers each time
+/// a watcher appears, and `on_shown` hears whether one holds it now: once here, then at each
+/// change. Fails only when the session has no bus; the app then keeps its window behavior
+/// without a tray.
 pub async fn start(
     text: TrayText,
     icon: TrayIcon,
     on_action: impl Fn(TrayAction) + Send + Sync + 'static,
+    on_shown: impl Fn(bool) + Send + Sync + 'static,
 ) -> Result<Tray, ksni::Error> {
+    let shown = Shown::new(on_shown);
     let item = Item {
         text,
         icon,
         named: installed(&crate::data_dirs()),
         on_action: Box::new(on_action),
+        shown: shown.clone(),
     };
-    let handle = item.spawn().await?;
+    // A first registration that finds no watcher reports offline here, before `spawn` returns;
+    // one that succeeds reports nothing.
+    let handle = item.assume_sni_available(true).spawn().await?;
+    shown.report();
     Ok(Tray {
         handle,
         wanted: Arc::new(Mutex::new(icon)),
     })
+}
+
+/// Whether a watcher holds the item, and what `on_change` heard last. It hears each change once,
+/// under the lock, so what it heard last is the state now, whichever task (the start, the item's
+/// service) saw the change.
+#[derive(Clone)]
+struct Shown {
+    state: Arc<Mutex<ShownState>>,
+    on_change: Arc<dyn Fn(bool) + Send + Sync>,
+}
+
+struct ShownState {
+    now: bool,
+    heard: Option<bool>,
+}
+
+impl Shown {
+    fn new(on_change: impl Fn(bool) + Send + Sync + 'static) -> Self {
+        Self {
+            state: Arc::new(Mutex::new(ShownState {
+                now: true,
+                heard: None,
+            })),
+            on_change: Arc::new(on_change),
+        }
+    }
+
+    fn set(&self, shown: bool) {
+        self.state.lock().expect("tray shown lock").now = shown;
+        self.report();
+    }
+
+    fn report(&self) {
+        let mut state = self.state.lock().expect("tray shown lock");
+        if state.heard != Some(state.now) {
+            state.heard = Some(state.now);
+            (self.on_change)(state.now);
+        }
+    }
 }
 
 /// The installed one-color glyphs (`hicolor/symbolic/apps`, README), by name: the bar finds them
@@ -134,6 +182,7 @@ pub struct Item {
     /// The glyphs are installed: the item names them.
     named: bool,
     on_action: Box<dyn Fn(TrayAction) + Send + Sync>,
+    shown: Shown,
 }
 
 impl ksni::Tray for Item {
@@ -158,6 +207,18 @@ impl ksni::Tray for Item {
     }
     fn activate(&mut self, _x: i32, _y: i32) {
         (self.on_action)(TrayAction::Toggle);
+    }
+    // A watcher appeared; the item registers with it next, and a failed registration comes
+    // back as offline.
+    fn watcher_online(&self) {
+        self.shown.set(true);
+    }
+    // No watcher, or it went (the bar quit or restarts): the item keeps running and registers
+    // with the next one.
+    fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
+        log::info!("no tray host: {reason:?}");
+        self.shown.set(false);
+        true
     }
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let item = |label: &str, action: TrayAction| {
