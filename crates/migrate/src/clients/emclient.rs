@@ -69,7 +69,10 @@ struct Part {
 
 impl Part {
     fn text(&self, name: &str) -> Option<&str> {
-        self.values.get(name)?.as_str().filter(|t| !t.trim().is_empty())
+        self.values
+            .get(name)?
+            .as_str()
+            .filter(|t| !t.trim().is_empty())
     }
 
     fn number(&self, name: &str) -> Option<i64> {
@@ -81,9 +84,8 @@ fn parts(db: &rusqlite::Connection) -> Vec<Part> {
     let Ok(mut rows) = db.prepare("SELECT key, value FROM AccountsJson") else {
         return Vec::new();
     };
-    let Ok(rows) = rows.query_map([], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    }) else {
+    let Ok(rows) = rows.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    else {
         return Vec::new();
     };
     rows.filter_map(Result::ok)

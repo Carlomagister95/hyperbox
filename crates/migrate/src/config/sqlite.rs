@@ -133,11 +133,16 @@ mod tests {
         let db = Connection::open(&path).unwrap();
         db.pragma_update(None, "journal_mode", "wal").unwrap();
         db.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
-        db.execute_batch("CREATE TABLE t (key TEXT PRIMARY KEY, value);").unwrap();
-        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
+        db.execute_batch("CREATE TABLE t (key TEXT PRIMARY KEY, value);")
+            .unwrap();
+        db.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .unwrap();
         for i in 0..50 {
-            db.execute("INSERT INTO t VALUES (?1, ?2)", (format!("k{i}"), "v".repeat(200)))
-                .unwrap();
+            db.execute(
+                "INSERT INTO t VALUES (?1, ?2)",
+                (format!("k{i}"), "v".repeat(200)),
+            )
+            .unwrap();
         }
         let main = std::fs::read(&path).unwrap();
         let wal = std::fs::read(dir.path().join("accounts.dat-wal")).unwrap();

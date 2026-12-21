@@ -64,9 +64,9 @@ fn utf16(bytes: &[u8]) -> String {
 fn value_of(kind: u32, bytes: Vec<u8>) -> Value {
     match kind {
         1 | 2 => Value::Text(utf16(&bytes)),
-        4 if bytes.len() == 4 => Value::Number(u32::from_le_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3],
-        ])),
+        4 if bytes.len() == 4 => {
+            Value::Number(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        }
         _ => Value::Bytes(bytes),
     }
 }
@@ -193,7 +193,13 @@ impl RegTree {
                     k.strip_prefix(&prefix)?
                 };
                 let path = key.path[key.path.len() - rest.len()..].to_owned();
-                Some((rest.to_owned(), Key { path, ..key.clone() }))
+                Some((
+                    rest.to_owned(),
+                    Key {
+                        path,
+                        ..key.clone()
+                    },
+                ))
             })
             .collect();
         (!keys.is_empty()).then_some(RegTree { keys })
@@ -368,8 +374,7 @@ mod live {
     use super::{MAX_VALUE, RegTree, value_of};
     use windows_sys::Win32::Foundation::ERROR_SUCCESS;
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegEnumKeyExW, RegEnumValueW,
-        RegOpenKeyExW,
+        HKEY, HKEY_CURRENT_USER, KEY_READ, RegCloseKey, RegEnumKeyExW, RegEnumValueW, RegOpenKeyExW,
     };
 
     /// An open key, closed when it goes.
@@ -496,7 +501,10 @@ mod tests {
         // The parent keys that the export does not list are in the tree, as in the registry.
         assert!(tree.keys.contains_key("16.0\\outlook"));
         assert_eq!(tree.keys("16.0\\OUTLOOK\\profiles"), ["Work"]);
-        assert_eq!(tree.text(work, "name").as_deref(), Some("a \"quoted\" \\ name"));
+        assert_eq!(
+            tree.text(work, "name").as_deref(),
+            Some("a \"quoted\" \\ name")
+        );
         assert_eq!(tree.number(work, "Port"), Some(993));
         assert_eq!(tree.text(work, "Email").as_deref(), Some("a@b.co"));
         assert_eq!(tree.text(work, "").as_deref(), Some("C:"));
@@ -514,7 +522,10 @@ mod tests {
     fn regedit4_text_reads_too() {
         let text = EXPORT_TEXT.replace("Windows Registry Editor Version 5.00", "REGEDIT4");
         let tree = RegTree::parse(text.as_bytes()).unwrap();
-        assert_eq!(tree.number("16.0\\Outlook\\Profiles\\Work", "port"), Some(993));
+        assert_eq!(
+            tree.number("16.0\\Outlook\\Profiles\\Work", "port"),
+            Some(993)
+        );
     }
 
     #[test]
@@ -558,7 +569,12 @@ mod tests {
         let export = inside.replace("Software\\Microsoft\\Office", root);
         let file = std::env::temp_dir().join("hyperbox-migrate-test.reg");
         std::fs::write(&file, utf16_export(&export)).unwrap();
-        let reg = |args: &[&str]| std::process::Command::new("reg").args(args).status().unwrap();
+        let reg = |args: &[&str]| {
+            std::process::Command::new("reg")
+                .args(args)
+                .status()
+                .unwrap()
+        };
         assert!(reg(&["import", file.to_str().unwrap()]).success());
         let live = live(root);
         let exported = RegTree::parse(&utf16_export(&export));
@@ -572,9 +588,14 @@ mod tests {
     fn the_tree_keeps_its_limits() {
         let mut text = String::from("REGEDIT4\n[HKEY_CURRENT_USER\\Software]\n");
         for i in 0..MAX_KEYS + 10 {
-            text.push_str(&format!("[HKEY_CURRENT_USER\\Software\\k{i}]\n\"v\"=dword:1\n"));
+            text.push_str(&format!(
+                "[HKEY_CURRENT_USER\\Software\\k{i}]\n\"v\"=dword:1\n"
+            ));
         }
-        let deep = (0..MAX_DEPTH + 2).map(|i| format!("d{i}")).collect::<Vec<_>>().join("\\");
+        let deep = (0..MAX_DEPTH + 2)
+            .map(|i| format!("d{i}"))
+            .collect::<Vec<_>>()
+            .join("\\");
         text.push_str(&format!("[HKEY_CURRENT_USER\\Software\\{deep}]\n"));
         let tree = RegTree::parse(text.as_bytes()).unwrap();
         assert_eq!(tree.keys.len(), MAX_KEYS);

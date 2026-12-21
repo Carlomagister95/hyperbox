@@ -178,7 +178,11 @@ fn parse_configs(bytes: &[u8]) {
     let _ = mailbox(&String::from_utf8_lossy(bytes));
     if let Some(tree) = RegTree::parse(bytes) {
         for key in tree.keys("") {
-            let _ = (tree.keys(&key), tree.text(&key, "Email"), tree.subtree(&key));
+            let _ = (
+                tree.keys(&key),
+                tree.text(&key, "Email"),
+                tree.subtree(&key),
+            );
         }
     }
     // A WAL against the bytes themselves: its frames must fit any image.
