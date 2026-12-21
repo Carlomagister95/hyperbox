@@ -919,6 +919,10 @@ Window {
                 companyLogos: privacySettings.companyLogos
                 addedAccount: window.added
                 addedCalendars: window.addedCalendars
+                onAddedSeen: {
+                    window.added = ""
+                    window.addedCalendars = []
+                }
                 onAddAccount: window.adding = true
                 onOpenSettings: reason => window.showSettings(reason)
                 onOpenAccountSettings: account => {
