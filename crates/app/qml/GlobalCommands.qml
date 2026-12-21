@@ -12,6 +12,9 @@ Item {
     required property QtObject updates
     property Item mailShell: null
     property Item calendarPage: null
+    // A calendar takes new events. From the window, not the page: the calendar page is made at
+    // the first visit, and "New event" is there before it.
+    property bool canCreateEvent: false
     property Item settings: null
     readonly property var sources: [settingsPage, app]
     SettingsSections { id: sections }
@@ -68,7 +71,7 @@ Item {
         groups: () => {
             const w = commands.host
             const workspace = [{ id: "compose", label: qsTr("Compose"), icon: "pencil", kbd: commands.onMail ? Keymap.hint("mail.compose") : "", run: () => w.composeFromLaunch() }]
-            if (commands.calendarPage?.defaultCalendar)
+            if (commands.canCreateEvent)
                 workspace.push({ id: "newEvent", label: qsTr("New event"), icon: "plus", run: () => w.openCalendarAt("", "", true) })
             workspace.push(
                 { id: "goMail", label: qsTr("Go to Mail"), icon: "mail", kbd: Keymap.hint("app.goMail"), current: commands.onMail, run: () => w.showWorkspace(false) },
