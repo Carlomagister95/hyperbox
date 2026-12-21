@@ -492,15 +492,17 @@ impl Service {
         }
     }
 
-    /// Adds a new OAuth Account (id 0 until the store saves it) with its grant, and starts its
-    /// loop. A save that fails takes the Account back.
+    /// Adds a new OAuth Account (id 0 until the store saves it) with its grant and the sync
+    /// window of the other Accounts, and starts its loop. A save that fails takes the Account
+    /// back.
     pub(super) async fn add_signed_in(
         &self,
-        account: Account,
+        mut account: Account,
         secrets: &Arc<dyn Secrets>,
         oauth: OAuth,
         grant: Grant,
     ) -> std::result::Result<Account, SignInError> {
+        self.take_sync_window(&mut account);
         let id = self
             .engine
             .add_account(super::adding::pending(&account))
