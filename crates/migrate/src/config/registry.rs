@@ -53,8 +53,10 @@ impl Value {
 /// UTF-16 LE text up to its first NUL; an odd last byte is dropped.
 fn utf16(bytes: &[u8]) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
         .take_while(|u| *u != 0)
         .collect();
     String::from_utf16_lossy(&units)
@@ -228,10 +230,8 @@ impl RegTree {
             if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
                 let root = prefix.get_or_insert_with(|| name.to_ascii_lowercase());
                 current = below(name, root);
-                if let Some(path) = &current {
-                    if !tree.add(path.clone()) {
-                        current = None;
-                    }
+                if current.as_ref().is_some_and(|path| !tree.add(path.clone())) {
+                    current = None;
                 }
                 continue;
             }
@@ -262,8 +262,10 @@ fn below(name: &str, prefix: &str) -> Option<String> {
 fn decode(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
         let units: Vec<u16> = rest
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|c| u16::from_le_bytes(*c))
             .collect();
         String::from_utf16_lossy(&units)
     } else {

@@ -45,7 +45,7 @@ fn page_size(value: u32) -> Option<usize> {
 /// The WAL's checksum over `bytes`, from `start`: 32-bit words in the WAL's byte order.
 fn checksum(big_endian: bool, start: (u32, u32), bytes: &[u8]) -> (u32, u32) {
     let (mut s0, mut s1) = start;
-    for pair in bytes.chunks_exact(8) {
+    for pair in bytes.as_chunks::<8>().0 {
         let word = |at: usize| {
             let b = [pair[at], pair[at + 1], pair[at + 2], pair[at + 3]];
             if big_endian {
