@@ -79,6 +79,7 @@ Item {
     readonly property var pages: settings ? settings.pages : null
     readonly property var page: pages ? pages.accountPage : null
     property var initialIds: []
+    property var rowsBeforeDrag: []
     property var draggedIds: []
     property var keyboardIds: []
     property int saveSignals: 0
@@ -138,6 +139,7 @@ Item {
               until: () => test.pages.accountList.visible && !test.page.visible && !test.pages.stack.busy,
               then: () => {
                   const rows = test.accountRows()
+                  test.rowsBeforeDrag = rows.slice()
                   const handle = test.dragHandleOf(rows[0])
                   check(handle !== null, "first row drag handle exists")
                   const start = handle.mapToItem(main.contentItem, handle.width / 2, handle.height / 2)
@@ -161,7 +163,11 @@ Item {
                   && !test.pages.accountDrag.holding
                   && !test.pages.accountDrag.inFlight,
               then: () => {
-                  const rowIds = test.accountRows().map(r => r.modelData.id)
+                  const rowsAfter = test.accountRows()
+                  check(rowsAfter.length === test.rowsBeforeDrag.length
+                      && rowsAfter.every((r, i) => r === test.rowsBeforeDrag[i]),
+                      "reordering keeps existing row delegates alive instead of rebuilding them")
+                  const rowIds = rowsAfter.map(r => r.modelData.id)
                   check(test.sameIds(rowIds, test.draggedIds), "Settings rows match dragged order: " + JSON.stringify(rowIds))
                   // Rapid keyboard reorder: focus row 2's handle and press Up twice back-to-back.
                   const handle = test.dragHandleOf(test.accountRows()[2])

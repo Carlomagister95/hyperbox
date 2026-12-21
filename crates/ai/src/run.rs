@@ -180,6 +180,16 @@ pub(crate) fn prepare(env: &Env, backend: AiBackend, task: &Task) -> Result<Prep
     })
 }
 
+/// One line of at most 300 characters.
+pub(crate) fn shorten(text: &str) -> String {
+    let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > 300 {
+        line.chars().take(299).chain(['…']).collect()
+    } else {
+        line
+    }
+}
+
 /// One process start.
 pub(crate) struct Launch {
     pub backend: AiBackend,
@@ -223,9 +233,9 @@ pub(crate) trait Dialect: Send {
     fn finish(self: Box<Self>, end: End<'_>) -> Result<(Value, Option<String>), Finish>;
 }
 
-const STDERR_TAIL: usize = 16 * 1024;
+pub(crate) const STDERR_TAIL: usize = 16 * 1024;
 const STDERR_LOG: usize = 2000;
-const EXIT_WAIT: Duration = Duration::from_secs(5);
+pub(crate) const EXIT_WAIT: Duration = Duration::from_secs(5);
 
 /// Runs one process to its end and reads its lines through `dialect`.
 pub(crate) async fn drive(
@@ -331,7 +341,10 @@ pub(crate) async fn drive(
     })
 }
 
-async fn log_stderr(backend: AiBackend, task: Option<tokio::task::JoinHandle<String>>) -> String {
+pub(crate) async fn log_stderr(
+    backend: AiBackend,
+    task: Option<tokio::task::JoinHandle<String>>,
+) -> String {
     let Some(mut task) = task else {
         return String::new();
     };
@@ -358,7 +371,7 @@ async fn log_stderr(backend: AiBackend, task: Option<tokio::task::JoinHandle<Str
     text
 }
 
-async fn spawn(launch: &Launch) -> Result<Child, AiError> {
+pub(crate) async fn spawn(launch: &Launch) -> Result<Child, AiError> {
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
@@ -467,13 +480,13 @@ fn own_group(command: &mut Command) {
 
 /// The backend's process group. Dropped while armed, it kills the whole group.
 #[cfg(unix)]
-struct Group {
+pub(crate) struct Group {
     pgid: Option<libc::pid_t>,
 }
 
 #[cfg(unix)]
 impl Group {
-    fn new(child: &Child) -> Group {
+    pub(crate) fn new(child: &Child) -> Group {
         Group {
             pgid: child.id().and_then(|id| libc::pid_t::try_from(id).ok()),
         }
@@ -489,7 +502,7 @@ impl Group {
     }
 
     /// SIGINT, the grace time, then SIGKILL for whatever is left.
-    async fn stop(&mut self, child: &mut Child, grace: Duration) {
+    pub(crate) async fn stop(&mut self, child: &mut Child, grace: Duration) {
         self.signal(libc::SIGINT);
         let _ = timeout(grace, child.wait()).await;
         self.signal(libc::SIGKILL);
@@ -498,7 +511,7 @@ impl Group {
     }
 
     /// After a normal exit: whatever the backend left running goes too.
-    fn kill_rest(&mut self) {
+    pub(crate) fn kill_rest(&mut self) {
         self.signal(libc::SIGKILL);
         self.pgid = None;
     }
@@ -516,13 +529,13 @@ impl Drop for Group {
 /// process that the backend starts before it joins the job (the first moments after spawn)
 /// stays outside.
 #[cfg(windows)]
-struct Group {
+pub(crate) struct Group {
     job: Option<windows_sys::Win32::Foundation::HANDLE>,
 }
 
 #[cfg(windows)]
 impl Group {
-    fn new(child: &Child) -> Group {
+    pub(crate) fn new(child: &Child) -> Group {
         use windows_sys::Win32::System::JobObjects::*;
         let Some(process) = child.raw_handle() else {
             return Group { job: None };
@@ -562,13 +575,13 @@ impl Group {
     }
 
     /// Windows has no interrupt for a process with no console, so no grace: the job ends now.
-    async fn stop(&mut self, child: &mut Child, _grace: Duration) {
+    pub(crate) async fn stop(&mut self, child: &mut Child, _grace: Duration) {
         self.end();
         let _ = timeout(Duration::from_secs(2), child.wait()).await;
     }
 
     /// After a normal exit: whatever the backend left running goes too.
-    fn kill_rest(&mut self) {
+    pub(crate) fn kill_rest(&mut self) {
         self.end();
     }
 }
@@ -584,7 +597,7 @@ impl Drop for Group {
 #[cfg(windows)]
 unsafe impl Send for Group {}
 
-async fn read_tail<R: AsyncRead + Unpin>(mut reader: R, keep: usize) -> String {
+pub(crate) async fn read_tail<R: AsyncRead + Unpin>(mut reader: R, keep: usize) -> String {
     let mut tail: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 8192];
     while let Ok(n) = reader.read(&mut chunk).await {

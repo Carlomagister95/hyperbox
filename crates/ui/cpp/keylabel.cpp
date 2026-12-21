@@ -43,6 +43,18 @@ QString modifierLabel(Qt::Modifier flag)
     return label;
 }
 
+// Every modifier flag of a hint.
+Qt::KeyboardModifiers modifierFlags(const QString &keys)
+{
+    Qt::KeyboardModifiers flags;
+    for (const QString &word : keys.split(u' ', Qt::SkipEmptyParts)) {
+        for (const auto &m : modifiers)
+            if (m.word == word)
+                flags |= Qt::KeyboardModifier(int(m.flag));
+    }
+    return flags;
+}
+
 // A named key's label: the platform's symbol when it has one (macOS: ↩ ⎋ ⌫ ⇥), otherwise the
 // word the design writes, which is the word on the keyboard.
 QString keyLabel(const QString &word)
@@ -85,10 +97,26 @@ QStringList KeyLabel::caps(const QString &keys) const
             labels.append(modifierLabel(m.flag));
     std::sort(labels.begin(), labels.end(),
               [&](const QString &a, const QString &b) { return all.indexOf(a) < all.indexOf(b); });
+    // Qt calls the Linux desktop's key Meta; its keyboards and desktops say Super.
+    for (QString &label : labels)
+        if (label == u"Meta")
+            label = QStringLiteral("Super");
     result.append(labels);
     for (const QString &word : keyWords)
         result.append(keyLabel(word));
     return result;
+}
+
+QStringList KeyLabel::pressCaps(const QString &keys) const
+{
+    const QStringList all = caps(keys);
+    const Qt::KeyboardModifiers flags = modifierFlags(keys);
+    // A platform that writes modifiers as symbols with no separator ("⇧⌘", not "Shift+Ctrl+")
+    // writes a press as one word.
+    const QString flagsText = nativeText(int(flags.toInt()));
+    if (all.size() < 2 || flagsText.isEmpty() || flagsText.endsWith(u'+'))
+        return all;
+    return {all.join(QString())};
 }
 
 QString KeyLabel::text(const QString &keys) const

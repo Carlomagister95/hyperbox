@@ -511,8 +511,8 @@ impl Service {
             .await
     }
 
-    /// Adds the Account that `make` builds with a free tone, stores its passwords and starts
-    /// it. A password the keyring refuses takes the Account back out.
+    /// Adds the Account that `make` builds with a free tone and the sync window of the other
+    /// Accounts, stores its passwords and starts it. A password the keyring refuses takes the Account back out.
     async fn add_password_account(
         &self,
         make: impl FnOnce(u8) -> Account,
@@ -527,6 +527,7 @@ impl Service {
         let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
         let next_order = crate::account_order::next_position(self.accounts_ref().values());
         let mut account = make(free_tone(&tones));
+        self.take_sync_window(&mut account);
         if let Some(pos) = next_order {
             account.settings = crate::account_order::with_position(&account.settings, pos);
         }
@@ -867,6 +868,16 @@ impl Service {
             return Ok(());
         };
         self.save_accounts(updated).await
+    }
+
+    /// A new Account takes the sync window that Settings shows for all accounts: the first
+    /// Account's, in the order Settings lists them. With no Account, it keeps its own.
+    fn take_sync_window(&self, account: &mut Account) {
+        let mut existing: Vec<Account> = self.accounts_ref().values().cloned().collect();
+        crate::account_order::sort(&mut existing);
+        if let Some(window) = existing.first().map(SyncWindow::of) {
+            window.apply(&mut account.settings);
+        }
     }
 
     async fn save_accounts(&self, accounts: Vec<Account>) -> Result<()> {
@@ -1727,6 +1738,113 @@ mod tests {
             }
             service.engine.shutdown().await;
         });
+    }
+
+    /// A new Account takes the sync window that Settings shows for all accounts, not the
+    /// default one; the first Account keeps the default.
+    #[test]
+    fn a_new_account_takes_the_chosen_sync_window() {
+        let dir = std::env::temp_dir().join(format!("hyperbox-window-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = ImapSettings::from_account(&imap_account()).unwrap();
+        let service = real_service(&dir, Arc::new(MemorySecrets::new()));
+        let add = |address: &str| {
+            service
+                .runtime
+                .block_on(service.add_imap_account(
+                    address,
+                    "example.com",
+                    ProfileId::Generic,
+                    settings.clone(),
+                    "app-password".into(),
+                    None,
+                    None,
+                ))
+                .unwrap()
+        };
+
+        let first = add("one@example.com");
+        assert_eq!(
+            SyncWindow::of(&first),
+            SyncWindow::Days(hyperbox_backends::SYNC_DAYS)
+        );
+        service
+            .runtime
+            .block_on(service.set_sync_window(SyncWindow::All))
+            .unwrap();
+        let second = add("two@example.com");
+        assert_eq!(SyncWindow::of(&second), SyncWindow::All);
+        assert_eq!(
+            SyncWindow::of(&service.account(second.id).unwrap()),
+            SyncWindow::All
+        );
+        let stored = service
+            .runtime
+            .block_on(service.engine.read(|store| store.accounts()))
+            .unwrap();
+        assert!(stored.iter().all(|a| SyncWindow::of(a) == SyncWindow::All));
+        service.runtime.block_on(service.engine.shutdown());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// After a custom reorder, a new Account copies the sync window of the reordered first
+    /// Account (the one Settings lists first), not the lowest `(tone, id)` Account.
+    #[test]
+    fn a_new_account_takes_the_reordered_first_accounts_sync_window() {
+        let dir = std::env::temp_dir().join(format!(
+            "hyperbox-window-reordered-test-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = ImapSettings::from_account(&imap_account()).unwrap();
+        let service = real_service(&dir, Arc::new(MemorySecrets::new()));
+        let add = |address: &str| {
+            service
+                .runtime
+                .block_on(service.add_imap_account(
+                    address,
+                    "example.com",
+                    ProfileId::Generic,
+                    settings.clone(),
+                    "app-password".into(),
+                    None,
+                    None,
+                ))
+                .unwrap()
+        };
+
+        let first = add("one@example.com");
+        let mut second = add("two@example.com");
+        assert!(first.tone < second.tone);
+        assert_eq!(
+            SyncWindow::of(&first),
+            SyncWindow::Days(hyperbox_backends::SYNC_DAYS)
+        );
+        // Give the second account a distinct sync window, then reorder it to first.
+        SyncWindow::Days(365).apply(&mut second.settings);
+        service
+            .runtime
+            .block_on(service.save_accounts(vec![second.clone()]))
+            .unwrap();
+        service
+            .runtime
+            .block_on(service.reorder_accounts(&[second.id, first.id]))
+            .unwrap();
+
+        let third = add("three@example.com");
+        assert_eq!(SyncWindow::of(&third), SyncWindow::Days(365));
+        assert_eq!(
+            SyncWindow::of(&service.account(third.id).unwrap()),
+            SyncWindow::Days(365)
+        );
+        let ids: Vec<AccountId> = service.accounts().into_iter().map(|a| a.id).collect();
+        assert_eq!(ids, vec![second.id, first.id, third.id]);
+        assert_eq!(
+            crate::account_order::position(&service.account(third.id).unwrap()),
+            Some(2)
+        );
+        service.runtime.block_on(service.engine.shutdown());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Account is saved with its password in the keyring only; when the keyring refuses

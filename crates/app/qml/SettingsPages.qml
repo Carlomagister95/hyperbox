@@ -123,7 +123,9 @@ Item {
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
     readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
-        || accountDrag.active || stack.currentItem === bookingPage && bookingPage.busy
+        || accountDrag.active
+        || stack.currentItem === keyboardPage && keyboardPage.wantsEsc
+        || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
     readonly property alias themeControl: themeControl
@@ -149,7 +151,8 @@ Item {
     readonly property alias connectPage: connectPage
     readonly property alias commandPage: commandPage
     readonly property alias snippetSettings: snippetSettings
-    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
+    readonly property alias keyboardPage: keyboardPage
+    readonly property var sectionPages: [generalPage, appearancePage, keyboardPage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -1023,11 +1026,50 @@ Item {
         }
     }
 
+    // Settings › Keyboard: the keys of every action, and keys of one's own. Made the first time
+    // it shows, then kept.
+    Section {
+        id: keyboardPage
+        title: qsTr("Keyboard")
+        groupsTop: 0
+        readonly property bool wantsEsc: keyboardLoader.item?.wantsEsc ?? false
+        property bool made: false
+        onVisibleChanged: if (visible) made = true
+        ledeContent: KeyText {
+            Layout.fillWidth: true
+            Layout.maximumWidth: 600
+            style: Theme.text.body
+            lineHeight: Theme.px(22)
+            color: Theme.fgSubtle
+            keyColor: Theme.surfaceHover
+            text: qsTr("These keys run the actions in Hyperbox. Built-in keys always stay. To add a key of your own, select an action and press %1, or point to its row and select %2.")
+                .arg("⟦Enter⟧").arg("⟦+⟧")
+        }
+        header: Button {
+            id: keyboardReset
+            visible: opacity > 0
+            opacity: (keyboardLoader.item?.ownCount ?? 0) > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 120 * Theme.motionScale } }
+            icon.name: "undo"
+            text: qsTr("Reset all")
+            onClicked: keyboardLoader.item.askReset(keyboardReset)
+        }
+        Loader {
+            id: keyboardLoader
+            Layout.fillWidth: true
+            active: keyboardPage.made
+            sourceComponent: KeyboardSettings {
+                overlay: keyboardPage
+                narrow: keyboardPage.narrow
+            }
+        }
+    }
+
     AccountOrder {
         id: accountDrag
         accounts: root.accounts
         repeater: accountRepeater
-        onPage: root.visible && root.section === qsTr("Accounts") && root.accountId < 0
+        shown: root.visible && root.section === qsTr("Accounts") && root.accountId < 0
             && !root.adding && !(root.narrow && root.listOpen)
         onSaveFailed: error => root.showToast(error, true)
     }
@@ -1041,14 +1083,16 @@ Item {
             title: qsTr("Your accounts")
             SettingCard {
                 id: accountList
+                // A count, not the accounts array: reordering or editing an account keeps every
+                // row delegate alive instead of tearing down and rebuilding its AccountAvatar.
                 Repeater {
                     id: accountRepeater
-                    model: root.accounts
+                    model: root.accounts.length
                     onItemAdded: (index, item) => accountDrag.restoreFocus(item)
                     delegate: SettingRow {
                         id: accountRow
                         required property int index
-                        required property var modelData
+                        readonly property var modelData: root.accounts[index] ?? ({ id: -1, tone: 1, name: "", address: "", signIn: "", avatar: "" })
                         readonly property var health: root.health(modelData.id)
                         readonly property var state: root.states.find(a => a.id === modelData.id) ?? null
                         readonly property string fix: state?.fix ?? ""
@@ -1408,10 +1452,11 @@ Item {
             subtitle: qsTr("Set a different choice for one account.")
             SettingCard {
                 Repeater {
-                    model: root.accounts
+                    model: root.accounts.length
                     delegate: SettingRow {
                         id: scopeRow
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: root.accounts[index] ?? ({ id: -1, tone: 1, name: "", address: "" })
                         title: modelData.name
                         description: modelData.address
                         leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
@@ -1562,6 +1607,7 @@ Item {
         looked: AiBackends.looked
         openUrl: url => root.openUrl(url)
         onLookRequested: AiBackends.refresh()
+        onModelsRequested: id => AiBackends.loadModels(id)
         agents: root.aiAgents
         columns: root.aiColumns
         allowed: Agents.allowed

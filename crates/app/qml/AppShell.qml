@@ -526,7 +526,9 @@ AppFrame {
     ActionBar {
         id: actionBar
         parent: root.readerArea
-        visible: root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
+        // A popup sits in the window's overlay: it hides with the mail view (Settings, the
+        // calendar) on its own, and shows again with the checks when the mail comes back.
+        visible: root.mailContentActive && root.selecting && !root.paletteOpen && !commands.opened && root.removal === null
         count: inbox.checkedCount
         place: root.mailbox === "trash" && root.folder === "" ? "trash"
             : root.mailbox === "inbox" && root.folder === "" && !inbox.searching ? "inbox" : "folder"

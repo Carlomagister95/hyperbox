@@ -11,7 +11,7 @@ Item {
 
     required property var accounts
     required property Repeater repeater
-    property bool onPage: false
+    property bool shown: false
 
     property int fromIndex: -1
     property int toIndex: -1
@@ -127,13 +127,12 @@ Item {
     }
 
     function focusHandle(id) {
-        if (id < 0 || !onPage) return false
-        for (let i = 0; i < repeater.count; ++i) {
-            const row = repeater.itemAt(i)
-            if (row && row.modelData.id === id && row.dragHandleItem) {
-                row.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
-                return true
-            }
+        if (id < 0 || !shown) return false
+        const idx = accounts.findIndex(a => a.id === id)
+        const row = idx >= 0 ? repeater.itemAt(idx) : null
+        if (row && row.dragHandleItem) {
+            row.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
+            return true
         }
         return false
     }
@@ -141,7 +140,7 @@ Item {
     function restoreFocus(item) {
         if (pendingFocusId >= 0 && item && item.modelData
                 && item.modelData.id === pendingFocusId
-                && item.dragHandleItem && onPage) {
+                && item.dragHandleItem && shown) {
             item.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
         }
     }
@@ -194,7 +193,7 @@ Item {
         }
     }
 
-    onOnPageChanged: if (!onPage) resetForLeave()
+    onShownChanged: if (!shown) resetForLeave()
 
     onAccountsChanged: {
         clearDrag()

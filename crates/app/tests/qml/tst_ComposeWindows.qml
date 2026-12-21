@@ -173,8 +173,10 @@ Item {
                 const undo = find(win.toast.contentItem, i => i.text === "Undo" && i.clicked !== undefined)
                 events.mouseClick(undo, undo.width / 2, undo.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
             } },
-            { what: "Undo in the window's toast opens the reply there again", until: () => windows.length === 2 && windows[1].visible && test.outbox.length === 0, then: () => {
-                check(!windows[1].toast.visible && windows[1].form.enabled && compose.windowPool.every(w => w.sentOutbox < 0), "the toast went and the form is back")
+            // The toast fades out after Undo: wait for it to go (on a loaded runner the fade outlasts
+            // the outbox change).
+            { what: "Undo in the window's toast opens the reply there again", until: () => windows.length === 2 && windows[1].visible && test.outbox.length === 0 && !windows[1].toast.visible, then: () => {
+                check(windows[1].form.enabled && compose.windowPool.every(w => w.sentOutbox < 0), "the form is back")
                 check(windows[1].state.draftId === test.replyId && text(windows[1].form.bodyEditor).startsWith("reply text-quit"), "the same draft with its text: " + JSON.stringify(text(windows[1].form.bodyEditor)))
                 for (const win of windows.slice()) win.closeRequested()
             } },

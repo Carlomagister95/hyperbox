@@ -12,11 +12,12 @@ Thank you for your help. This file tells you how the code is set up, how to buil
 
 Every pull request starts from an **accepted issue**: an issue with the `accepted` label. Only a maintainer adds that label. A pull request from someone outside the team that does not name an accepted issue closes on its own, with a link to this section.
 
-- **A bug fix:** report the bug with the bug report form, with the steps that make it happen. When a maintainer can make it happen too, the issue gets `accepted`, and a fix is welcome.
-- **A feature, a UI change or a change in behavior:** describe it with the feature request form first. The UI comes from a design that a maintainer makes and approves (every screen and state), so a UI change without that design cannot merge, even when its code is good. When the idea and the design are ready, the issue gets `accepted`.
+- **A bug fix:** report the bug with the bug report form, with the steps that make it happen. A new report has the `triage` label until a maintainer looks at it. When a maintainer can make it happen too, the issue gets `accepted`, and a fix is welcome.
+- **A feature, a UI change or a change in behavior:** describe it in [Discussions › Ideas](https://github.com/daedlock/hyperbox/discussions/categories/ideas) first, not as an issue. The UI comes from a design that a maintainer makes and approves (every screen and state), so a UI change without that design cannot merge, even when its code is good. When the idea and the design are ready, it moves to an issue with the `accepted` label.
 - **Want to help, but have no idea yet?** Issues with the [`help wanted`](https://github.com/daedlock/hyperbox/labels/help%20wanted) label are accepted and have a plan. Say in the issue that you take it.
 - Name the issue in the pull request: `Closes #123`. A pull request that the bot closed opens again when you add the link to an accepted issue and reopen it.
-- Questions and loose ideas go to [Discord](https://discord.gg/SWndJDP7tn).
+- Questions go to [Discussions › Q&A](https://github.com/daedlock/hyperbox/discussions/categories/q-a) or [Discord](https://discord.gg/SWndJDP7tn). [SUPPORT.md](SUPPORT.md) lists where each kind of request goes.
+- Everyone who takes part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## The repository
 
