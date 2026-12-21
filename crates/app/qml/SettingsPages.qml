@@ -471,7 +471,7 @@ Item {
     Section {
         id: generalPage
         title: qsTr("General")
-        lede: qsTr("How Hyperbox starts, and how it stays up to date on this computer.")
+        lede: qsTr("How Hyperbox starts, shows senders and stays up to date on this computer.")
 
         readonly property QtObject flow: root.updates
         readonly property string kind: flow.kind
@@ -586,6 +586,48 @@ Item {
                         value: root.notifications.closeAction
                         onActivated: v => root.notifications.closeAction = v
                     }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Sender photos")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Gravatar photos")
+                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar.")
+                    Switch {
+                        objectName: "gravatarSwitch"
+                        text: qsTr("Gravatar photos")
+                        hideLabel: true
+                        checked: root.privacy.gravatar
+                        onToggled: root.privacy.gravatar = checked
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Company logos")
+                    description: AppInfo.logoDevAvailable ? qsTr("Hyperbox sends sender domains to Logo.dev, and to Google (t1.gstatic.com) for site icons.")
+                        : qsTr("Hyperbox sends sender domains to Google (t1.gstatic.com) for site icons.")
+                    Switch {
+                        objectName: "companyLogosSwitch"
+                        text: qsTr("Company logos")
+                        hideLabel: true
+                        checked: root.privacy.companyLogos
+                        onToggled: root.privacy.companyLogos = checked
+                    }
+                }
+                SettingRow {
+                    title: qsTr("Senders with no photo")
+                    description: root.privacy.senderFaces === "initials" ? qsTr("Hyperbox shows their initials.")
+                        : qsTr("DiceBear draws a picture from a hash of each sender address.")
+                    details: [
+                        FaceStyleChoice {
+                            objectName: "senderFacesChoice"
+                            Layout.fillWidth: true
+                            Layout.topMargin: 6
+                            value: root.privacy.senderFaces
+                            onActivated: v => root.privacy.senderFaces = v
+                        }
+                    ]
                 }
             }
         }
@@ -1560,34 +1602,6 @@ Item {
                         hideLabel: true
                         checked: !root.privacy.blockRemoteImages
                         onToggled: root.privacy.blockRemoteImages = !checked
-                    }
-                }
-            }
-        }
-        SettingGroup {
-            title: qsTr("Sender photos")
-            SettingCard {
-                SettingRow {
-                    title: qsTr("Gravatar photos")
-                    description: qsTr("Hyperbox sends a hash of each sender address to Gravatar, and a different hash to DiceBear for a drawn face.")
-                    Switch {
-                        objectName: "gravatarSwitch"
-                        text: qsTr("Gravatar photos")
-                        hideLabel: true
-                        checked: root.privacy.gravatar
-                        onToggled: root.privacy.gravatar = checked
-                    }
-                }
-                SettingRow {
-                    title: qsTr("Company logos")
-                    description: AppInfo.logoDevAvailable ? qsTr("Hyperbox sends sender domains to Logo.dev, and to Google (t1.gstatic.com) for site icons.")
-                        : qsTr("Hyperbox sends sender domains to Google (t1.gstatic.com) for site icons.")
-                    Switch {
-                        objectName: "companyLogosSwitch"
-                        text: qsTr("Company logos")
-                        hideLabel: true
-                        checked: root.privacy.companyLogos
-                        onToggled: root.privacy.companyLogos = checked
                     }
                 }
             }

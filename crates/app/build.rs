@@ -130,6 +130,7 @@ fn main() {
                     "qml/AccountOrder.qml",
                     "qml/AccountPage.qml",
                     "qml/AccountStyleChoice.qml",
+                    "qml/FaceStyleChoice.qml",
                     "qml/AccountSending.qml",
                     "qml/ListViewOptions.qml",
                     "qml/BookingCall.qml",
