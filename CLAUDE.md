@@ -20,13 +20,13 @@ Every agent reads this file at the start. `AGENTS.md` points here. A rule that m
 - Code and comments never name a task number (`HYPERBOX-N`, `HB-NNN`) or a private plan id. The task number goes in the commit message or the PR.
 
 ## Do a task
-The owner starts one session (thread) per task. The session does the whole task and does not stop part-way; stop early only for a decision that is the owner's. New requests during a task become a follow-up PR.
+The owner starts one session (thread) per task. The session does the whole task and does not stop part-way; stop early only for a decision that is the owner's. One thread is one task: a new request, or extra work you find (a slow step, an unrelated bug, a cleanup), becomes a follow-up PR in a new thread. Name it in the report; do not start it.
 
 1. **Start**: read `README.md` (repo map), `CONTEXT.md` (glossary), the ADRs in `docs/adr/` that the task touches (follow them, or stop and report why one is wrong), and the `docs/agents/` file of each area you touch. Open the Plane work item only when the owner names one or asks you to pick a planned task.
 2. **Claim a slot**: in the project root run `git pull --ff-only`, then `python3 tools/slot.py claim <type>/<short-name>` (`<type>/hyperbox-N-<name>` for a Plane work item). Work only in the printed path. The project root stays on `main` at `origin/main`: never edit, commit, switch branches or build there. Make no other worktree.
 3. **Work** with `tools/hb.py` (see **Build and test**).
 4. **Test the feature**: drive the real feature in the running app (`hb.py run`, the demo) or with the real tools it uses, in the states you touched. Then run `python3 tools/hb.py gate`.
-5. **Merge**: every task ends in a merged PR, a small fix too. Commit, push the branch, open the PR to `main`, and run `gh pr merge --auto --merge`. CI runs the gate on the PR merged onto `main`; GitHub merges only when `ci-ok` passes (`docs/ci.md`). Do not wait for CI. If GitHub reports a conflict, merge `origin/main` into the branch. A PR that CI sends back is still your task: read its log, fix, push. Do not merge when the work is not finished, a check failed, or a decision for the owner is open: report and wait.
+5. **Merge**: every task ends in a merged PR, a small fix too. Commit, push the branch, open the PR to `main`, and run `gh pr merge --auto --merge`. CI runs the gate on the PR merged onto `main`; GitHub merges only when `ci-ok` passes (`docs/ci.md`). Do not wait for CI: watch the PR if your tools can, then end your turn. If GitHub reports a conflict, merge `origin/main` into the branch. A PR that CI sends back is still your task: read its log, fix, push. Do not merge when the work is not finished, a check failed, or a decision for the owner is open: report and wait.
 6. **After the merge**: set the Plane work item to Done (if any). In the background run `python3 tools/slot.py warm` and `python3 tools/disk_clean.py --apply`.
 7. **Report**: the PR link, the command that opens this version (`cd <slot> && python3 tools/hb.py run`), what to look at, and each open question. A change the owner wants after the merge is a new PR.
 
@@ -35,7 +35,7 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 ## Product and design flow
 - New UI (a screen, a pane, a component variant) starts as an artboard on the Hyperbox Screens canvas. The owner sees its renders and approves it before anyone builds it. No artboard: stop and ask.
 - A feature that needs a spec (who, goal, steps, states: empty, error, offline, slow) gets it in the PR or the Plane work item.
-- The design council runs only when the owner asks for it.
+- The design council runs only when the owner asks for it, for **at most 3 rounds**. Then show the owner the renders, the scores and the open points, and let the owner decide, also when a score is below the goal. More rounds, or a new count after the owner changes the design, need the owner's word. From round 2, render only the states that changed.
 
 ## Build and test
 - **Machine limits**: at most 2 cargo-heavy agents at once on the machine. The gate runs cargo with low priority.
@@ -49,6 +49,7 @@ A review, when the change needs one, runs in the same slot (`slot.py join <branc
 - A test that passes only on its retry is FLAKY: fix it, or name it in the PR. A QML speed test is `// nightly`.
 - **No motion in QML tests**: they run with reduced motion and check the end state, never a frame in between (`docs/ci.md`).
 - Bench and visual-regression runs happen when the owner asks. Compare a bench run with `docs/bench/README.md`; a new baseline updates it in the same PR.
+- **Waiting**: run a long step in the background with a time limit, never in a `sleep` loop. After 15 minutes, check that it still makes progress (the CI runner is online, the process uses CPU, the log grows). If it does not, stop your own step and find the cause.
 - Any build, test or CI step that takes more than one minute is a problem: report it to the owner.
 - **Dev profile**: a debug build is the `Devel` profile (app ID `email.hyperbox.Hyperbox.Devel`, its own data, settings and keyring). Code that names the app ID, a data, config or cache folder, Qt's organization or a keyring name uses `hyperbox_core::profile`, never a literal.
 - Test copies of the app run only with the demo or a scratch home. Never run one on the desktop's session bus: QML tests and captures use a private D-Bus, `hb.py run` and `pr.py` a filtered one.
