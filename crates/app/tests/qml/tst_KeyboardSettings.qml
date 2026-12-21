@@ -157,7 +157,9 @@ Item {
                   check(test.row("mail.delete").activeFocus, "the focus goes to Delete's row")
                   test.page.record(test.row("mail.star"), false)
               } },
-            { what: "Star records", until: () => test.page.recordingAction === "mail.star" && test.row("mail.star").recorder.activeFocus,
+            // The recorder line opens with its height: Cancel shows once the line is open.
+            { what: "Star records", until: () => test.page.recordingAction === "mail.star" && test.row("mail.star").recorder.activeFocus
+                  && test.button(test.row("mail.star"), qsTr("Cancel")) !== null,
               then: () => test.click(test.button(test.row("mail.star"), qsTr("Cancel"))) },
             { what: "Cancel ends it", until: () => test.page.recordingAction === "",
               then: () => test.click(test.button(test.page.search, qsTr("Search by keys"))) },
