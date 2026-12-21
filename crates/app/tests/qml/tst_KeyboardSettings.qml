@@ -41,6 +41,11 @@ Item {
     function key(k, modifiers = Qt.NoModifier) { events.keyClick(k, modifiers, -1) }
     function hints(action) { return JSON.stringify(Keymap.hints(action)) }
     function row(action) { return test.page.rowFor[action] }
+    function inView(item) {
+        const flick = test.pages.keyboardPage.flickable
+        const y = item.mapToItem(flick, 0, 0).y
+        return y >= 0 && y + item.height <= flick.height
+    }
     // The × of a key of one's own on a row.
     function removeX(action, keys) {
         return findBy(row(action), c => c.isPart === true && c.keysText === keys)?.removeButton ?? null
@@ -72,8 +77,11 @@ Item {
                   check(findBy(test.row("mail.archive"), c => c.isPart === true && c.keysText === "E")?.removeButton.visible === false,
                         "a built-in key has no ×")
                   check(test.row("mail.toggleRead").recorder === null, "a row makes its recorder only when it records")
-                  test.click(test.row("mail.toggleRead").plus)
               } },
+            // The page is made in the background and its rows settle over a few frames: scroll to
+            // the + until it stays in view, then click it.
+            { what: "the + is in view", until: () => { Scroll.reveal(test.row("mail.toggleRead").plus); return test.inView(test.row("mail.toggleRead").plus) },
+              then: () => test.click(test.row("mail.toggleRead").plus) },
             { what: "the + opens the recorder", until: () => test.page.recordingAction === "mail.toggleRead" && test.row("mail.toggleRead").recorder.activeFocus,
               then: () => {
                   check(test.line("mail.toggleRead").text.startsWith("Press the keys"), "the open line, got " + test.line("mail.toggleRead").text)
