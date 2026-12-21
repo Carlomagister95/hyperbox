@@ -152,6 +152,23 @@ pub mod qobject {
         #[cxx_name = "imageReady"]
         fn image_ready(self: Pin<&mut ThreadReader>, url: QUrl, bytes: QByteArray);
 
+        /// Suggested local `file:` URL in `folder` for saving a message with `subject` as PDF.
+        #[qinvokable]
+        #[cxx_name = "pdfSuggestedFileUrl"]
+        fn pdf_suggested_file_url(self: &ThreadReader, folder: &QUrl, subject: &QString) -> QUrl;
+
+        /// Saves a thread, or one message of it, as a PDF (`pdf_export::Request`, JSON), off
+        /// the GUI thread, then emits `pdfSaved`.
+        #[qinvokable]
+        #[cxx_name = "savePdf"]
+        fn save_pdf(self: &ThreadReader, request: &QString);
+
+        /// Result of `savePdf`: when `ok`, `detail` is the saved file's URL; otherwise it is why
+        /// (`pdf_export::Failure::kind`).
+        #[qsignal]
+        #[cxx_name = "pdfSaved"]
+        fn pdf_saved(self: Pin<&mut ThreadReader>, ok: bool, detail: QString);
+
         /// A cold page returns through this signal. A cache hit returns directly from html().
         #[qsignal]
         #[cxx_name = "htmlReady"]
@@ -476,6 +493,35 @@ impl cxx_qt::Initialize for qobject::ThreadReader {
 }
 
 impl qobject::ThreadReader {
+    fn pdf_suggested_file_url(&self, folder: &QUrl, subject: &QString) -> QUrl {
+        let dir = crate::file_url::local_path(&folder.to_string());
+        let name = crate::pdf_export::pdf_filename(&subject.to_string());
+        let full = dir.join(name);
+        QUrl::from_local_file(&QString::from(full.to_string_lossy().as_ref()))
+    }
+
+    fn save_pdf(&self, request: &QString) {
+        let qt = self.qt_thread();
+        let Ok(request) = serde_json::from_str::<crate::pdf_export::Request>(&request.to_string())
+        else {
+            log::warn!("Save as PDF got a request it could not read");
+            let failed = crate::pdf_export::Failure::Failed.kind();
+            let _ = qt.queue(move |reader| reader.pdf_saved(false, QString::from(failed)));
+            return;
+        };
+        let s = service();
+        s.spawn(async move {
+            let part = move |message: i64, key: String| async move {
+                parts::image(s, MessageId(message), &key).await
+            };
+            let (ok, detail) = match crate::pdf_export::save(s, request, part).await {
+                Ok(url) => (true, url),
+                Err(failure) => (false, failure.kind().to_owned()),
+            };
+            let _ = qt.queue(move |reader| reader.pdf_saved(ok, QString::from(detail.as_str())));
+        });
+    }
+
     /// `fetchImage`: see the bridge.
     pub fn fetch_image(self: Pin<&mut Self>, url: &QUrl, message: f64) {
         let url = url.clone();
