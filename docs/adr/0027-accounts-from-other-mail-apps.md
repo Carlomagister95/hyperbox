@@ -77,15 +77,15 @@ The bridge and the UI name no client: they show `App.id` and `App.name`.
 **The support matrix** is made from `CLIENTS`; the conformance test fails when this table is not the same (`~/.config` is `$XDG_CONFIG_HOME`):
 
 <!-- support-matrix:start -->
-| App | Linux | Linux Flatpak | Linux Snap | macOS |
-| --- | --- | --- | --- | --- |
-| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` |
-| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | none | `~/Library/Thunderbird` |
-| SeaMonkey | `~/.mozilla/seamonkey` | none | none | `~/Library/Application Support/SeaMonkey` |
-| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | none | none |
-| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none |
-| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none |
-| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` |
+| App | Linux | Linux Flatpak | Linux Snap | macOS | Windows | Windows Store |
+| --- | --- | --- | --- | --- | --- | --- |
+| Thunderbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/org.mozilla.thunderbird/.thunderbird`<br>`~/.var/app/org.mozilla.thunderbird_esr/.thunderbird`<br>`~/.var/app/org.mozilla.Thunderbird/.thunderbird` | `~/snap/thunderbird/common/.thunderbird`<br>`~/snap/thunderbird/current/.config/thunderbird` | `~/Library/Thunderbird` | `%APPDATA%\Thunderbird` | `%LOCALAPPDATA%\Packages\MozillaThunderbird.MZLA_h5892qc0xkpca\LocalCache\Roaming\Thunderbird` |
+| Betterbird | `~/.thunderbird`<br>`~/.config/thunderbird` | `~/.var/app/eu.betterbird.Betterbird/.thunderbird` | none | `~/Library/Thunderbird` | `%APPDATA%\Thunderbird` | none |
+| SeaMonkey | `~/.mozilla/seamonkey` | none | none | `~/Library/Application Support/SeaMonkey` | `%APPDATA%\Mozilla\SeaMonkey` | none |
+| Geary | `~/.config/geary` | `~/.var/app/org.gnome.Geary/config/geary` | none | none | none | none |
+| KMail | `~/.config` | `~/.var/app/org.kde.kontact/config` | none | none | none | none |
+| Evolution | `~/.config/evolution` | `~/.var/app/org.gnome.Evolution/config/evolution` | none | none | none | none |
+| Claws Mail | `~/.claws-mail` | `~/.claws-mail` | none | `~/.claws-mail` | none | none |
 <!-- support-matrix:end -->
 
 Not in the matrix, because the install does not exist (checked 2026-12-09): a Snap of Betterbird, SeaMonkey, Geary, Evolution, KMail or Kontact, or Claws Mail (only `claws-mail-moon127`, an old 3.19.1 build of one person); a Flatpak of SeaMonkey, or of KMail on its own (`org.kde.kmail2` is not on Flathub; KMail is in `org.kde.kontact`); Geary, Evolution and KMail on macOS.

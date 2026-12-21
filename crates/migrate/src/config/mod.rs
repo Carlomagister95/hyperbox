@@ -2,6 +2,7 @@
 
 pub(crate) mod ini;
 pub(crate) mod prefs;
+pub(crate) mod registry;
 
 use std::io::Read;
 use std::path::Path;
