@@ -123,6 +123,7 @@ Item {
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
     readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
+        || stack.currentItem === keyboardPage && keyboardPage.wantsEsc
         || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
@@ -148,7 +149,8 @@ Item {
     readonly property alias connectPage: connectPage
     readonly property alias commandPage: commandPage
     readonly property alias snippetSettings: snippetSettings
-    readonly property var sectionPages: [generalPage, appearancePage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
+    readonly property alias keyboardPage: keyboardPage
+    readonly property var sectionPages: [generalPage, appearancePage, keyboardPage, accountsPage, notificationsPage, privacyPage, bookingPage, aiPage, advancedPage, aboutPage]
 
     // An account was added from Settings, with the calendars it connected.
     signal added(string name, var calendars)
@@ -1016,6 +1018,45 @@ Item {
         }
         SnippetSettings {
             id: snippetSettings
+        }
+    }
+
+    // Settings › Keyboard: the keys of every action, and keys of one's own. Made the first time
+    // it shows, then kept.
+    Section {
+        id: keyboardPage
+        title: qsTr("Keyboard")
+        groupsTop: 0
+        readonly property bool wantsEsc: keyboardLoader.item?.wantsEsc ?? false
+        property bool made: false
+        onVisibleChanged: if (visible) made = true
+        ledeContent: KeyText {
+            Layout.fillWidth: true
+            Layout.maximumWidth: 600
+            style: Theme.text.body
+            lineHeight: Theme.px(22)
+            color: Theme.fgSubtle
+            keyColor: Theme.surfaceHover
+            text: qsTr("These keys run the actions in Hyperbox. Built-in keys always stay. To add a key of your own, select an action and press %1, or point to its row and select %2.")
+                .arg("⟦Enter⟧").arg("⟦+⟧")
+        }
+        header: Button {
+            id: keyboardReset
+            visible: opacity > 0
+            opacity: (keyboardLoader.item?.ownCount ?? 0) > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 120 * Theme.motionScale } }
+            icon.name: "undo"
+            text: qsTr("Reset all")
+            onClicked: keyboardLoader.item.askReset(keyboardReset)
+        }
+        Loader {
+            id: keyboardLoader
+            Layout.fillWidth: true
+            active: keyboardPage.made
+            sourceComponent: KeyboardSettings {
+                overlay: keyboardPage
+                narrow: keyboardPage.narrow
+            }
         }
     }
 
