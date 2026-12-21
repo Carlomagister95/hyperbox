@@ -8,6 +8,9 @@
 - A behavior that runs on an animation (a toast's lifetime on a `NumberAnimation`) runs ahead of the wall clock in the offscreen window, which has no vsync. Such a test puts the animation on the wall clock with `// env: QSG_USE_SIMPLE_ANIMATION_DRIVER=1` (`tst_SendToast`). A test takes several `// env:` lines.
 - QML tests and captures start on a private D-Bus (`tools/dbus/session.conf`). Never run a test copy of the app on the desktop's session bus: a running Hyperbox owns the bus name, and the copy waits.
 - A test fixture that names a real font reads differently on a platform that ships it: name a font no platform has.
+- A step waits (`until`) for the state it checks, not for the signal or label that comes before it: a record, a drawn page or the demo's own answer from another thread can come a turn later, and the test then fails only on a loaded machine.
+- A test that quits the app waits until the thread is open: Qt warns about each item that a quit destroys half made.
+- To find a flaky test, run it 20 or more times with 10 at once under one `xvfb-run`. Several `xvfb-run -a` started together can take the same display, and the first to end kills the others.
 
 ## Captures
 - Tests can pass while the screen is broken (a stretched empty state, panes that shift). After any UI change, capture the real screen in the states you touched and look at it. Capture every page and state, not only the ones with an artboard, at several window sizes and in both themes.
