@@ -45,6 +45,7 @@ AppFrame {
     property bool blockRemoteImages: false
     property bool gravatar: false
     property bool companyLogos: false
+    property string senderFaces: "initials"
     readonly property alias threads: inbox
     readonly property alias toast: toast
     readonly property alias actionBar: actionBar
@@ -1751,6 +1752,7 @@ AppFrame {
         photoResolver: SenderPhoto {
             gravatar: root.gravatar
             companyLogos: root.companyLogos
+            faces: root.senderFaces
         }
         selecting: root.selecting
         contextThread: actions.outlinedThread
@@ -2317,6 +2319,7 @@ AppFrame {
             }
             gravatar: root.gravatar
             companyLogos: root.companyLogos
+            senderFaces: root.senderFaces
             history: reading
             openMessages: root.openMessages
             offline: root.thread !== null && JSON.parse(MailService.offlineJson).includes(root.thread.account.address)

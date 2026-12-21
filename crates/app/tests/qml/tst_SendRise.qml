@@ -121,9 +121,9 @@ Item {
                   test.check(test.shells(test.Window.window.contentItem).length === 0, "no shell shows")
                   test.check(Math.abs(test.flick.contentY - test.endOfPage()) < 1, "the reader is at its end")
               } },
-            { what: "the Sent moment", until: () => test.landed("sentCard", test.first), timeout: 8000 },
-            // The tracker hears of the landing a turn later.
-            { what: "the card shows the time", until: () => test.cardOf(test.first)?.status === "time" },
+            // The card shows its time a turn after the step lands (SendTracker.statusOf).
+            { what: "the Sent moment, then the time shows",
+              until: () => test.landed("sentCard", test.first) && test.cardOf(test.first)?.status === "time", timeout: 8000 },
 
             // The reader scrolled up: the card arrives with a fade.
             { what: "another reply", then: () => test.key(Qt.Key_R) },
