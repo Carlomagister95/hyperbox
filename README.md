@@ -302,6 +302,7 @@ Every event is a typed value in the code, and the server drops any field it does
 | [Contributing](CONTRIBUTING.md) | The crates, the dev tools, and the rules for a good change. |
 | [Decisions](docs/adr/) | Architecture decision records. |
 | [Glossary](CONTEXT.md) | The words Hyperbox uses in code and UI. |
+| [Agent rules](CLAUDE.md) | The rules for Claude Code agents, and [lessons by area](docs/agents/). |
 
 ## Google security audit (CASA)
 

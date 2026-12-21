@@ -292,7 +292,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # The checkout cleans its folder, so the warm target folder lives outside it, one for each
-      # Qt version: cargo does not compile cxx-qt's C++ again when Qt changes (CLAUDE.md). The
+      # Qt version: cargo does not compile cxx-qt's C++ again when Qt changes (docs/agents/build.md). The
       # warm target folder holds every unchanged crate; sccache's GitHub cache would only add
       # downloads over the Mac's home line.
       - name: Self-hosted runner

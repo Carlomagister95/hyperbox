@@ -37,7 +37,19 @@ SettingsPage {
 
     // The backends are found when the page opens and when the switch turns on, never at app start.
     signal lookRequested()
-    onVisibleChanged: if (visible && prefs.enabled) lookRequested()
+    signal modelsRequested(string backendId)
+    function maybeRequestModels() {
+        if (visible && prefs.enabled && looked && backend
+                && backend.state !== "missing" && backend.state !== "signedOut") {
+            modelsRequested(backend.id)
+        }
+    }
+    onVisibleChanged: {
+        if (visible && prefs.enabled) lookRequested()
+        maybeRequestModels()
+    }
+    onLookedChanged: maybeRequestModels()
+    onBackendChanged: maybeRequestModels()
 
     // Agents.agentsJson and Agents.columnsJson, parsed.
     property var agents: []

@@ -16,6 +16,8 @@
 //! A run without a workspace is isolated: no file, command, web or MCP tools, no hooks or
 //! plugins, no saved session, and an empty working folder of Hyperbox's.
 
+#[allow(dead_code)] // Used by ACP backends (OpenCode, Antigravity) added in follow-up PRs.
+mod acp;
 mod backend;
 mod claude;
 mod codex;
@@ -32,7 +34,7 @@ pub use backend::{AiBackend, ModelChoice};
 pub use env::Env;
 pub use error::{AiError, FailKind};
 pub use run::{Event, RetryReason, Run, StopHandle};
-pub use status::{BackendStatus, Install, SignIn};
+pub use status::{BackendStatus, Install, ModelOption, SignIn};
 pub use task::{Answer, Limits, Task};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -45,6 +47,19 @@ pub trait Driver: Send + Sync {
     /// Is the backend installed, which version, is it signed in. Takes up to some seconds (it
     /// starts the backend twice); call it off the GUI thread and keep the answer for a while.
     fn status(&self) -> BoxFuture<'_, BackendStatus>;
+
+    /// Whether this backend loads its model list dynamically rather than from
+    /// [`AiBackend::models`] alone.
+    fn has_dynamic_models(&self) -> bool {
+        false
+    }
+
+    /// Dynamic model choices for this backend, or empty when [`AiBackend::models`] is complete.
+    /// Callers should invoke this only when the model picker needs the list for a selected
+    /// backend and cache the answer, since some agents create a session to report their models.
+    fn models(&self) -> BoxFuture<'_, Vec<ModelOption>> {
+        Box::pin(async { Vec::new() })
+    }
 
     /// Starts the task. Must be called inside a Tokio runtime. A backend that is not installed
     /// gives a run that finishes at once with [`AiError::NotInstalled`].

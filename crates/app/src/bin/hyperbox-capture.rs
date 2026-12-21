@@ -4,6 +4,7 @@
 use cxx_qt_lib::{QByteArray, QGuiApplication, QQmlApplicationEngine, QUrl};
 
 const DRIVER: &str = include_str!("capture.qml");
+const MOTION_LOCKED: &str = "readonly property bool motionLocked: false";
 
 fn main() {
     // A flag is the app's, not the host's: `--background` (AppInfo.startHidden, a test of a
@@ -91,10 +92,40 @@ fn main() {
         if hyperbox::qml_dev::from_source() {
             hyperbox::qml_dev::load_qml_from_source(engine.as_mut());
         }
+        let driver = if motion_locked() {
+            DRIVER.replacen(
+                MOTION_LOCKED,
+                "readonly property bool motionLocked: true",
+                1,
+            )
+        } else {
+            DRIVER.to_owned()
+        };
         engine.load_data(
-            &QByteArray::from(DRIVER),
+            &QByteArray::from(driver.as_str()),
             &QUrl::from("qrc:/hyperbox-capture/capture.qml"),
         );
     }
     std::process::exit(hyperbox::exec(app, engine));
+}
+
+/// A QML test (`tst_*.qml`) runs with motion off, unless one of its leading `// ` lines is
+/// `// motion: <why>` (capture.qml). A capture or a film keeps the motion it asks for.
+fn motion_locked() -> bool {
+    let Some(source) = std::env::args().skip(1).find(|a| !a.starts_with('-')) else {
+        return false;
+    };
+    let path = source.strip_prefix("file://").unwrap_or(&source);
+    if !path
+        .rsplit('/')
+        .next()
+        .is_some_and(|f| f.starts_with("tst_"))
+    {
+        return false;
+    }
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    !text
+        .lines()
+        .take_while(|l| l.starts_with("// "))
+        .any(|l| l.starts_with("// motion:"))
 }

@@ -127,6 +127,7 @@ fn main() {
                     "qml/SettingsSections.qml",
                     "qml/SnippetSettings.qml",
                     "qml/AccountIconPicker.qml",
+                    "qml/AccountOrder.qml",
                     "qml/AccountPage.qml",
                     "qml/AccountStyleChoice.qml",
                     "qml/AccountSending.qml",

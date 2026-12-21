@@ -15,8 +15,8 @@ Item {
     // icon comes from (AccountMark), saved with the account.
     property string path
     property int size: 16
-    // Stroke width on the 24 px grid. "more" is three dots, drawn as thick round points.
-    property real stroke: name === "more" ? 3 : 1.75
+    // Stroke width on the 24 px grid. "more" and "grip-vertical" are dots, drawn as round points.
+    property real stroke: name === "more" ? 3 : name === "grip-vertical" ? 2.6 : 1.75
     property color color: Theme.fgMuted
     readonly property color ink: name === "star-fill" ? Theme.star : color
 

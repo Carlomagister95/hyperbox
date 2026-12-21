@@ -182,6 +182,8 @@ Window {
         category: "advanced"
         // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
         property int preparedPages: 2
+        // When off, only downloaded mail appears in search results.
+        property bool searchOnServer: true
         // The message text in the person's own editor (TextEditorFlow): the switch, the command
         // (empty: $VISUAL, then $EDITOR), and whether every new message opens there first.
         property bool textEditor: false
@@ -909,6 +911,7 @@ Window {
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                searchOnServer: advancedSettings.searchOnServer
                 editorSettings: advancedSettings
                 onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
                 markExternal: composeSettings.markExternal
@@ -1329,7 +1332,12 @@ Window {
         openAtStart()
     }
 
+    // Later in this turn: a change handler of a setting runs before ThemeState's bindings read the
+    // new value, and at motion scale 0 the stage applies at once (reduced motion kept the old theme).
     function applyTheme() {
+        Qt.callLater(applyThemeNow)
+    }
+    function applyThemeNow() {
         if (!appTheme.draft) stage.change(() => appTheme.applyNow())
     }
     // Stock and own themes are in the list, read on a worker: apply again once it is there.

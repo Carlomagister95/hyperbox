@@ -228,6 +228,8 @@ AppFrame {
         Qt.callLater(restoreMailbox)
     }
 
+    // Apply the global preference to every mailbox.
+    property bool searchOnServer: true
     ThreadListModel {
         id: inbox
         // The first rows arrive after the first sync: open the newest Thread.
@@ -1662,6 +1664,7 @@ AppFrame {
     }
     MailSearch {
         id: mailSearch
+        searchOnServer: root.searchOnServer
         threads: inbox
         pane: list
         query: root.query

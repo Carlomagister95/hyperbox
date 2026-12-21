@@ -53,7 +53,8 @@
     "ai_backend": ["auto", "claude", "codex"],
     "ai_model": ["default", "sonnet", "opus", "haiku", "gpt-5.6-terra", "gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "other"],
     "agents": "count",
-    "prepared_pages": "count"
+    "prepared_pages": "count",
+    "search_on_server": "bool"
   },
   "events": {
     "app.started": {"first_run": "bool", "start_ms": "count", "desktop": ["kde", "gnome", "hyprland", "sway", "xfce", "cinnamon", "other", "macos", "windows"], "session": ["wayland", "x11", "macos", "windows"], "scale": "scale", "gpu": ["nvidia", "amd", "intel", "apple", "other"]},

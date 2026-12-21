@@ -59,6 +59,8 @@ Rectangle {
         anchors.centerIn: parent
         style: root.size <= 24 ? Theme.text.micro : root.size >= 40 ? Theme.text.subtitle : Theme.text.initials
         color: Theme.fgMuted
-        text: root.initials(root.name, root.size <= 24)
+        // A binding can run once more while Qt destroys the delegate, after its functions are
+        // gone ("is not a function").
+        text: typeof root.initials === "function" ? root.initials(root.name, root.size <= 24) : ""
     }
 }

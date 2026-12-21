@@ -63,7 +63,7 @@ Item {
         function onLoginItemChanged() { root.followLoginItem() }
         function onLoginChanged() { root.followLoginItem() }
     }
-    // { preparedPages } (QtCore Settings in Main.qml; the reader reads it).
+    // Reader, search and text editor settings from Main.qml.
     required property QtObject advanced
     // { defaultReply: reply | replyAll } (QtCore Settings in Main.qml; the mail reads it).
     required property QtObject compose
@@ -123,6 +123,7 @@ Item {
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
     readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
+        || accountDrag.active
         || stack.currentItem === keyboardPage && keyboardPage.wantsEsc
         || stack.currentItem === bookingPage && bookingPage.busy
 
@@ -136,6 +137,7 @@ Item {
     readonly property alias remoteImages: remoteImages
     readonly property alias loginSwitch: loginSwitch
     readonly property alias accountList: accountList
+    readonly property alias accountDrag: accountDrag
     readonly property alias accountPage: accountPage
     readonly property alias removeDialog: removeDialog
     readonly property alias toast: toast
@@ -374,6 +376,9 @@ Item {
         }
         function onSyncWindowSaved(error) {
             if (error !== "") root.showToast(error, true)
+        }
+        function onAccountOrderSaved(error) {
+            accountDrag.onSaved(error)
         }
         // A card's new app password or "Try again".
         function onFixFinished(account, state, text) {
@@ -1060,6 +1065,15 @@ Item {
         }
     }
 
+    AccountOrder {
+        id: accountDrag
+        accounts: root.accounts
+        repeater: accountRepeater
+        shown: root.visible && root.section === qsTr("Accounts") && root.accountId < 0
+            && !root.adding && !(root.narrow && root.listOpen)
+        onSaveFailed: error => root.showToast(error, true)
+    }
+
     Section {
         id: accountsPage
         title: qsTr("Accounts")
@@ -1069,23 +1083,124 @@ Item {
             title: qsTr("Your accounts")
             SettingCard {
                 id: accountList
+                // A count, not the accounts array: reordering or editing an account keeps every
+                // row delegate alive instead of tearing down and rebuilding its AccountAvatar.
                 Repeater {
-                    model: root.accounts
+                    id: accountRepeater
+                    model: root.accounts.length
+                    onItemAdded: (index, item) => accountDrag.restoreFocus(item)
                     delegate: SettingRow {
                         id: accountRow
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: root.accounts[index] ?? ({ id: -1, tone: 1, name: "", address: "", signIn: "", avatar: "" })
                         readonly property var health: root.health(modelData.id)
                         readonly property var state: root.states.find(a => a.id === modelData.id) ?? null
                         readonly property string fix: state?.fix ?? ""
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
                             : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                        readonly property bool isMovedRow: accountDrag.holding && accountDrag.fromIndex === index
+                        readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
+                        readonly property alias dragHandleItem: dragHandleControl
                         objectName: "accountRow"
                         title: modelData.name
                         description: health[0] === "error" ? health[1] + " · " + modelData.address : modelData.address
                         status: health[0] === "error" ? "danger" : ""
                         clickable: true
+                        dragHandleVisible: root.accounts.length > 1
+                        dragActive: accountDrag.active
+                        dragged: isDragged
+                        dropEdge: accountDrag.rowDropEdge(index)
+                        divider: !isDragged && index > 0
+                        z: isMovedRow ? 10 : 0
+                        opacity: isDragged ? 0.96 : 1
                         onClicked: root.openAccount(modelData.id)
+                        transform: Translate {
+                            y: accountDrag.rowOffset(accountRow.index)
+                            Behavior on y {
+                                enabled: accountDrag.active && !accountRow.isMovedRow && Theme.motionScale > 0
+                                NumberAnimation {
+                                    duration: Theme.duration.fast * Theme.motionScale
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.easing.standard
+                                }
+                            }
+                        }
+                        dragHandle: Item {
+                            id: dragHandleControl
+                            objectName: "accountDragHandle"
+                            visible: root.accounts.length > 1
+                            implicitWidth: 24
+                            implicitHeight: 32
+                            activeFocusOnTab: visible
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Reorder %1, %2 of %3").arg(accountRow.modelData.name).arg(accountRow.index + 1).arg(root.accounts.length)
+                            Accessible.description: qsTr("Drag or press Up or Down to change account order")
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusSm
+                                color: accountRow.isDragged || handleMouse.pressed ? Theme.surfaceCardPressed
+                                    : handleMouse.containsMouse ? Theme.surfaceCardHover : "transparent"
+                                StateFade on color { instant: () => handleMouse.containsMouse || handleMouse.pressed }
+                                FocusRing { visible: dragHandleControl.activeFocus && !accountRow.isDragged && !handleMouse.pressed; radius: Theme.radiusSm }
+                            }
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "grip-vertical"
+                                size: 14
+                                color: accountRow.isDragged || handleMouse.pressed ? Theme.fg
+                                    : handleMouse.containsMouse ? Theme.fgMuted : Theme.fgSubtle
+                            }
+                            MouseArea {
+                                id: handleMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                property real pressY: 0
+                                property real pressInRowY: 0
+                                property bool started: false
+                                onPressed: mouse => {
+                                    dragHandleControl.forceActiveFocus(Qt.MouseFocusReason)
+                                    pressY = handleMouse.mapToItem(accountList, mouse.x, mouse.y).y
+                                    pressInRowY = handleMouse.mapToItem(accountRow, mouse.x, mouse.y).y
+                                    started = false
+                                    mouse.accepted = true
+                                }
+                                onPositionChanged: mouse => {
+                                    if (!pressed) return
+                                    const currentY = handleMouse.mapToItem(accountList, mouse.x, mouse.y).y
+                                    const deltaY = currentY - pressY
+                                    if (!started && Math.abs(deltaY) >= 4) {
+                                        started = true
+                                        accountDrag.begin(accountRow.index, accountRow, pressInRowY)
+                                    }
+                                    if (started) accountDrag.update(deltaY)
+                                }
+                                onReleased: {
+                                    if (started) accountDrag.commit()
+                                    started = false
+                                }
+                                onCanceled: {
+                                    if (started) accountDrag.cancel()
+                                    started = false
+                                }
+                            }
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Up) {
+                                    accountDrag.moveBy(accountRow.modelData.id, -1)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Down) {
+                                    accountDrag.moveBy(accountRow.modelData.id, 1)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Escape && accountDrag.active) {
+                                    accountDrag.cancel()
+                                    event.accepted = true
+                                }
+                            }
+                        }
                         leading: AccountAvatar {
                             name: accountRow.modelData.name
                             tone: accountRow.modelData.tone
@@ -1337,10 +1452,11 @@ Item {
             subtitle: qsTr("Set a different choice for one account.")
             SettingCard {
                 Repeater {
-                    model: root.accounts
+                    model: root.accounts.length
                     delegate: SettingRow {
                         id: scopeRow
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: root.accounts[index] ?? ({ id: -1, tone: 1, name: "", address: "" })
                         title: modelData.name
                         description: modelData.address
                         leading: AccountAvatar { name: scopeRow.modelData.name; tone: scopeRow.modelData.tone }
@@ -1491,6 +1607,7 @@ Item {
         looked: AiBackends.looked
         openUrl: url => root.openUrl(url)
         onLookRequested: AiBackends.refresh()
+        onModelsRequested: id => AiBackends.loadModels(id)
         agents: root.aiAgents
         columns: root.aiColumns
         allowed: Agents.allowed
@@ -1582,11 +1699,11 @@ Item {
         }
     }
 
-    // Settings › Advanced: how Hyperbox trades memory for speed, and the person's own text editor.
+    // Settings › Advanced: message loading, server search and the text editor.
     Section {
         id: advancedPage
         title: qsTr("Advanced")
-        lede: qsTr("How Hyperbox uses this computer: its memory, and your own text editor. Changes apply right away.")
+        lede: qsTr("Choose how Hyperbox loads messages, searches mail and opens your text editor. Changes apply right away.")
 
         SettingGroup {
             title: qsTr("Messages")
@@ -1604,6 +1721,22 @@ Item {
                         ]
                         value: root.advanced.preparedPages
                         onActivated: v => root.advanced.preparedPages = v
+                    }
+                }
+            }
+        }
+        SettingGroup {
+            title: qsTr("Search")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Search on server")
+                    description: qsTr("Hyperbox sends search requests to your mail server. When this is off, messages that Hyperbox has not downloaded do not appear in search results.")
+                    Switch {
+                        objectName: "searchOnServerSwitch"
+                        text: qsTr("Search on server")
+                        hideLabel: true
+                        checked: root.advanced.searchOnServer
+                        onToggled: root.advanced.searchOnServer = checked
                     }
                 }
             }
