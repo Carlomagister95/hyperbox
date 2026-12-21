@@ -89,6 +89,26 @@ fn remote_filters(query: &Query, folders: &[hyperbox_core::contract::model::Fold
 }
 
 impl qobject::ThreadListModel {
+    pub(super) fn set_search_on_server(mut self: Pin<&mut Self>, enabled: bool, text: &QString) {
+        if self.local_search_only != enabled {
+            return;
+        }
+        self.as_mut().rust_mut().local_search_only = !enabled;
+        if !self.searching {
+            return;
+        }
+        // Invalidate queued replies as well as cancelling the provider futures.
+        self.as_mut().rust_mut().generation += 1;
+        self.as_mut().clear_server_search();
+        if enabled && self.query_error.is_empty() && eligible(&text.to_string()) {
+            self.as_mut().rust_mut().server.eligible = true;
+            self.as_mut().restore_search_cache();
+            self.as_mut().publish_search();
+        }
+        self.as_mut().count_missing_bodies();
+        self.reload();
+    }
+
     pub(super) fn clear_server_search(mut self: Pin<&mut Self>) {
         // Dropping the sender cancels the old provider futures, including outstanding debounce races.
         self.as_mut().rust_mut().server = ServerSearch::default();

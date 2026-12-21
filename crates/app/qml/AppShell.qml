@@ -228,6 +228,7 @@ AppFrame {
         Qt.callLater(restoreMailbox)
     }
 
+    property bool searchOnServer: true
     ThreadListModel {
         id: inbox
         // The first rows arrive after the first sync: open the newest Thread.
@@ -1659,6 +1660,7 @@ AppFrame {
         accounts: root.sidebarAccounts
     }
     MailSearch {
+        searchOnServer: root.searchOnServer
         id: mailSearch
         threads: inbox
         pane: list

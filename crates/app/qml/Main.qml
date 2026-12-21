@@ -178,6 +178,7 @@ Window {
 
     Settings {
         id: advancedSettings
+        property bool searchOnServer: true
         location: AppInfo.settingsFile
         category: "advanced"
         // Collapsed messages whose page loads before a click (MessageStack.preparedPages).
@@ -909,6 +910,7 @@ Window {
                 dimReadThreads: appearanceSettings.dimReadThreads
                 matchHtmlMail: appearanceSettings.matchHtmlMail
                 defaultReplyAll: composeSettings.defaultReply === "replyAll"
+                searchOnServer: advancedSettings.searchOnServer
                 editorSettings: advancedSettings
                 onEditorSettingsRequested: window.openSettingsSection(qsTr("Advanced"))
                 markExternal: composeSettings.markExternal

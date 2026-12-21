@@ -1608,6 +1608,21 @@ Item {
                 }
             }
         }
+        SettingGroup {
+            title: qsTr("Search")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Search on server")
+                    Switch {
+                        objectName: "searchOnServerSwitch"
+                        text: qsTr("Search on server")
+                        hideLabel: true
+                        checked: root.advanced.searchOnServer
+                        onToggled: root.advanced.searchOnServer = checked
+                    }
+                }
+            }
+        }
         TextEditorSettings {
             advanced: root.advanced
         }
