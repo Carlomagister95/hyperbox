@@ -56,7 +56,10 @@ pub(crate) struct AcpProbe {
 ///
 /// The `--version` command and the ACP `initialize` handshake run concurrently so Settings stays
 /// responsive. This never calls `session/new`, so refreshing Settings › AI leaves no empty
-/// sessions in the agent's history and does not start configured MCP servers.
+/// sessions in the agent's history and does not start configured MCP servers. Because ACP agents
+/// typically report "authentication required" only at `session/new`, a successful `initialize`
+/// reports [`SignIn::Unknown`]; backends with a session-free sign-in check should report
+/// [`SignIn::Yes`] or [`SignIn::No`] themselves.
 pub(crate) async fn status(
     env: &Env,
     backend: AiBackend,
@@ -90,7 +93,7 @@ pub(crate) async fn status(
     match probe {
         Ok(probe) => {
             let version = version_from_cli.or(probe.version);
-            BackendStatus::installed(backend, program, version, SignIn::Yes)
+            BackendStatus::installed(backend, program, version, SignIn::Unknown)
         }
         Err(AiError::NotSignedIn) => {
             BackendStatus::installed(backend, program, version_from_cli, SignIn::No)
@@ -1157,7 +1160,7 @@ done
             vec![],
         )
         .await;
-        assert_eq!(st.signed_in, SignIn::Yes);
+        assert_eq!(st.signed_in, SignIn::Unknown);
         assert_eq!(st.install.unwrap().version.as_deref(), Some("1.9.2"));
         assert!(st.models.is_empty());
         let status_rpc = std::fs::read_to_string(log.join("rpc")).unwrap();
@@ -1190,6 +1193,47 @@ done
                 },
             ]
         );
+
+        let session_auth_fail_script = r#"
+if [ "${1:-}" = "--version" ]; then
+  printf 'fake-agent 1.9.2\n'
+  exit 0
+fi
+while IFS= read -r line; do
+  id=$(printf '%s\n' "$line" | sed -n -E 's/.*"id":("[^"]*"|[0-9]+).*/\1/p')
+  case "$line" in
+    *'"method":"initialize"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{},"authMethods":[{"id":"oauth","name":"Sign in"}]}}\n' "$id"
+      ;;
+    *'"method":"session/new"'*)
+      printf '{"jsonrpc":"2.0","id":%s,"error":{"code":-32000,"message":"Authentication required"}}\n' "$id"
+      exit 0
+      ;;
+  esac
+done
+"#;
+        write_fake_acp(&bin, "claude", session_auth_fail_script);
+        let st_session_auth = status(
+            &env,
+            AiBackend::ClaudeCode,
+            &[OsString::from("acp")],
+            vec![],
+        )
+        .await;
+        assert_eq!(st_session_auth.signed_in, SignIn::Unknown);
+        assert!(st_session_auth.models.is_empty());
+        let mut t = sample_task(None);
+        t.model = None;
+        let run_auth = run(AiBackend::ClaudeCode, env.clone(), t, |_t, prep| {
+            Ok(AcpSpec {
+                args: vec![OsString::from("acp")],
+                vars: prep.vars.clone(),
+                cwd: prep.cwd.clone(),
+            })
+        })
+        .finish()
+        .await;
+        assert_eq!(run_auth, Err(AiError::NotSignedIn));
 
         let auth_fail_script = r#"
 if [ "${1:-}" = "--version" ]; then
