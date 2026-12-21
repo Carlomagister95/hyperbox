@@ -919,6 +919,10 @@ Window {
                 companyLogos: privacySettings.companyLogos
                 addedAccount: window.added
                 addedCalendars: window.addedCalendars
+                onAddedSeen: {
+                    window.added = ""
+                    window.addedCalendars = []
+                }
                 onAddAccount: window.adding = true
                 onOpenSettings: reason => window.showSettings(reason)
                 onOpenAccountSettings: account => {
@@ -931,9 +935,15 @@ Window {
         }
 
         // Loading by URL keeps the calendar QML and its store reader off the mail startup path.
-        // The page is made at the first visit, between frames, and then kept. Made at start for a
-        // faster first visit (145 ms on real mail), its 11,000 hidden items were four fifths of
-        // the window's items, in every session that never opened it.
+        // Once the mail is on the screen, the page is built between frames in the background,
+        // so the first visit shows it at once (a cold build took 145 ms on real mail).
+        // It holds about 95 MB from then on; made at the first visit, the wait showed (owner,
+        // 2026-12-21).
+        Timer {
+            interval: 1500
+            running: !window.calendarVisited && !!shell.item?.mailboxChosen && window.mailReady
+            onTriggered: window.calendarVisited = true
+        }
         Loader {
             id: calendar
             objectName: "calendarLoader"
@@ -1286,24 +1296,7 @@ Window {
         updates: updateFlow
         mailShell: shell.item
         calendarPage: calendar.item
-        canCreateEvent: calendar.item ? !!calendar.item.defaultCalendar : calendarMemory.canCreate
         settings: settingsView.item
-    }
-    // Whether a calendar took new events when the calendar page last showed: until the page is
-    // made (at the first visit), the palette's "New event" follows it.
-    Settings {
-        id: calendarMemory
-        location: AppInfo.settingsFile
-        category: "calendar"
-        property bool canCreate: false
-    }
-    Connections {
-        target: calendar
-        function onLoaded() { calendarMemory.canCreate = !!calendar.item.defaultCalendar }
-    }
-    Connections {
-        target: calendar.item
-        function onDefaultCalendarChanged() { calendarMemory.canCreate = !!calendar.item.defaultCalendar }
     }
     Binding { target: shell.item; property: "commandCenter"; value: commandCenter; when: !!shell.item }
 

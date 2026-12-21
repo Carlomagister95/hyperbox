@@ -1,4 +1,3 @@
-import QtCore
 import QtQuick
 import QtTest
 import Hyperbox
@@ -16,14 +15,7 @@ Item {
     property var settings
     readonly property var box: main?.contentItem.children.find(c => c.commandPalette !== undefined)?.commandPalette ?? null
     Component { id: windowComponent; Main {} }
-    // The calendar page is made at the first visit. Until then "New event" follows what the last
-    // session saw: here, a calendar that takes new events (the demo account has one).
-    Settings { id: calendarMemory; location: AppInfo.settingsFile; category: "calendar" }
-    Component.onCompleted: {
-        calendarMemory.setValue("canCreate", true)
-        main = windowComponent.createObject(test)
-    }
-    function calendarLoader() { return find(main.contentItem, item => item.objectName === "calendarLoader") }
+    Component.onCompleted: main = windowComponent.createObject(test)
     TestEvent { id: input }
 
     function find(item, predicate) {
@@ -48,7 +40,9 @@ Item {
         steps: [
             { what: "mail starts", until: () => {
                 test.shell = find(main.contentItem, item => item.item?.listPane)?.item
-                return !!shell?.mailboxChosen && shell.currentThread >= 0 && shell.mailKeys
+                // "New event" shows once the calendar page (built after the mail) has a calendar.
+                test.calendar = find(main.contentItem, item => item.objectName === "calendarLoader")?.item
+                return !!shell?.mailboxChosen && shell.currentThread >= 0 && shell.mailKeys && !!calendar?.defaultCalendar
             }, then: () => {
                 Theme.motionScale = 0
                 shell.listPane.listView.forceActiveFocus()
@@ -60,10 +54,7 @@ Item {
                 type("new event")
                 key(Qt.Key_Return)
             } },
-            { what: "New event opens Calendar with a new event", until: () => {
-                test.calendar = calendarLoader().item
-                return !box.visible && main.displayingCalendar && calendar.creating
-            }, then: () => key(Qt.Key_Escape) },
+            { what: "New event opens Calendar with a new event", until: () => !box.visible && main.displayingCalendar && calendar.creating, then: () => key(Qt.Key_Escape) },
             { what: "the new event closes", until: () => !calendar.creating && calendar.paletteKeys, then: () => key(Qt.Key_K, Qt.ControlModifier) },
             { what: "Calendar: Calendar, then the app", until: () => box.opened && box.groups.length > 0, then: () => {
                 check(titles().startsWith("Calendar,Workspace,Appearance"), "Calendar groups, got " + titles())
