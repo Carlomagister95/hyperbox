@@ -123,7 +123,7 @@ Item {
     property string fixing
     // Something here wants the keyboard: Esc and the mail's keys stay here.
     readonly property bool busy: adding || removeDialog.visible || agentPage.removeDialog.visible
-        || stack.currentItem === bookingPage && bookingPage.busy
+        || accountDrag.active || stack.currentItem === bookingPage && bookingPage.busy
 
     // For the tests.
     readonly property alias themeControl: themeControl
@@ -371,6 +371,9 @@ Item {
             if (error !== "") root.showToast(error, true)
         }
         function onSyncWindowSaved(error) {
+            if (error !== "") root.showToast(error, true)
+        }
+        function onAccountOrderSaved(error) {
             if (error !== "") root.showToast(error, true)
         }
         // A card's new app password or "Try again".
@@ -1019,6 +1022,102 @@ Item {
         }
     }
 
+    QtObject {
+        id: accountDrag
+        property int fromIndex: -1
+        property int toIndex: -1
+        property real offsetY: 0
+        property real rowHeight: 0
+        property real minOffsetY: 0
+        property real maxOffsetY: 0
+        property real startPointerY: 0
+        property int pendingFocusId: -1
+        readonly property bool active: fromIndex >= 0
+
+        function rows() {
+            const list = []
+            for (let i = 0; i < accountRepeater.count; ++i) {
+                const item = accountRepeater.itemAt(i)
+                if (item) list.push(item)
+            }
+            return list
+        }
+
+        function begin(index, row, pointerInRowY) {
+            const list = rows()
+            if (list.length < 2 || index < 0 || index >= list.length || !row) return
+            fromIndex = index
+            toIndex = index
+            rowHeight = row.height
+            const first = list[0]
+            const last = list[list.length - 1]
+            minOffsetY = first.y - row.y
+            maxOffsetY = (last.y + last.height) - (row.y + row.height)
+            startPointerY = row.y + pointerInRowY
+            offsetY = 0
+        }
+
+        function update(deltaY) {
+            if (!active) return
+            offsetY = Math.max(minOffsetY, Math.min(maxOffsetY, deltaY))
+            const list = rows()
+            const pointerY = startPointerY + deltaY
+            let target = 0
+            for (let i = 0; i < list.length; ++i) {
+                if (i === fromIndex) continue
+                const mid = list[i].y + list[i].height / 2
+                if (i > fromIndex ? pointerY >= mid : pointerY > mid) target++
+            }
+            toIndex = Math.max(0, Math.min(list.length - 1, target))
+        }
+
+        function commit() {
+            if (!active) return
+            const from = fromIndex
+            const to = toIndex
+            cancel()
+            if (from === to || from < 0 || to < 0 || from >= root.accounts.length || to >= root.accounts.length) return
+            const ids = root.accounts.map(a => a.id)
+            const moved = ids.splice(from, 1)[0]
+            ids.splice(to, 0, moved)
+            MailService.reorderAccounts(JSON.stringify(ids))
+        }
+
+        function cancel() {
+            fromIndex = -1
+            toIndex = -1
+            offsetY = 0
+            rowHeight = 0
+        }
+
+        function moveBy(index, delta) {
+            const to = index + delta
+            if (index < 0 || to < 0 || to >= root.accounts.length) return
+            const ids = root.accounts.map(a => a.id)
+            const moved = ids.splice(index, 1)[0]
+            ids.splice(to, 0, moved)
+            pendingFocusId = moved
+            MailService.reorderAccounts(JSON.stringify(ids))
+        }
+    }
+
+    onAccountsChanged: {
+        if (accountDrag.active) accountDrag.cancel()
+        if (accountDrag.pendingFocusId >= 0) {
+            const id = accountDrag.pendingFocusId
+            accountDrag.pendingFocusId = -1
+            Qt.callLater(() => {
+                for (let i = 0; i < accountRepeater.count; ++i) {
+                    const row = accountRepeater.itemAt(i)
+                    if (row && row.modelData.id === id && row.dragHandleItem) {
+                        row.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
+                        break
+                    }
+                }
+            })
+        }
+    }
+
     Section {
         id: accountsPage
         title: qsTr("Accounts")
@@ -1029,9 +1128,11 @@ Item {
             SettingCard {
                 id: accountList
                 Repeater {
+                    id: accountRepeater
                     model: root.accounts
                     delegate: SettingRow {
                         id: accountRow
+                        required property int index
                         required property var modelData
                         readonly property var health: root.health(modelData.id)
                         readonly property var state: root.states.find(a => a.id === modelData.id) ?? null
@@ -1039,12 +1140,111 @@ Item {
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
                             : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                        readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
+                        readonly property alias dragHandleItem: dragHandleControl
                         objectName: "accountRow"
                         title: modelData.name
                         description: health[0] === "error" ? health[1] + " · " + modelData.address : modelData.address
                         status: health[0] === "error" ? "danger" : ""
                         clickable: true
+                        dragHandleVisible: root.accounts.length > 1
+                        dragActive: accountDrag.active
+                        dragged: isDragged
+                        dropEdge: !accountDrag.active || isDragged || accountRow.index !== accountDrag.toIndex ? 0
+                            : accountDrag.toIndex < accountDrag.fromIndex ? -1
+                            : accountDrag.toIndex > accountDrag.fromIndex ? 1 : 0
+                        divider: !isDragged && index > 0
+                        z: isDragged ? 10 : 0
+                        opacity: isDragged ? 0.96 : 1
                         onClicked: root.openAccount(modelData.id)
+                        transform: Translate {
+                            y: accountRow.isDragged ? accountDrag.offsetY
+                                : !accountDrag.active ? 0
+                                : accountDrag.fromIndex < accountDrag.toIndex && accountRow.index > accountDrag.fromIndex && accountRow.index <= accountDrag.toIndex ? -accountDrag.rowHeight
+                                : accountDrag.fromIndex > accountDrag.toIndex && accountRow.index >= accountDrag.toIndex && accountRow.index < accountDrag.fromIndex ? accountDrag.rowHeight
+                                : 0
+                            Behavior on y {
+                                enabled: accountDrag.active && !accountRow.isDragged && Theme.motionScale > 0
+                                NumberAnimation {
+                                    duration: Theme.duration.fast * Theme.motionScale
+                                    easing.type: Easing.BezierSpline
+                                    easing.bezierCurve: Theme.easing.standard
+                                }
+                            }
+                        }
+                        dragHandle: Item {
+                            id: dragHandleControl
+                            objectName: "accountDragHandle"
+                            visible: root.accounts.length > 1
+                            width: 24
+                            height: 32
+                            activeFocusOnTab: visible
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Reorder %1").arg(accountRow.modelData.name)
+                            Accessible.description: qsTr("Drag or press Up or Down to change account order")
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.radiusSm
+                                color: accountRow.isDragged || handleMouse.pressed ? Theme.surfaceCardPressed
+                                    : handleMouse.containsMouse ? Theme.surfaceCardHover : "transparent"
+                                StateFade on color { instant: () => handleMouse.containsMouse || handleMouse.pressed }
+                                FocusRing { visible: dragHandleControl.activeFocus && !accountRow.isDragged && !handleMouse.pressed; radius: Theme.radiusSm }
+                            }
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "grip-vertical"
+                                size: 14
+                                color: accountRow.isDragged || handleMouse.pressed ? Theme.fg
+                                    : handleMouse.containsMouse ? Theme.fgMuted : Theme.fgSubtle
+                            }
+                            MouseArea {
+                                id: handleMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                preventStealing: true
+                                cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                property real pressY: 0
+                                property real pressInRowY: 0
+                                property bool started: false
+                                onPressed: mouse => {
+                                    dragHandleControl.forceActiveFocus(Qt.MouseFocusReason)
+                                    pressY = handleMouse.mapToItem(accountList, mouse.x, mouse.y).y
+                                    pressInRowY = handleMouse.mapToItem(accountRow, mouse.x, mouse.y).y
+                                    started = false
+                                    mouse.accepted = true
+                                }
+                                onPositionChanged: mouse => {
+                                    if (!pressed) return
+                                    const currentY = handleMouse.mapToItem(accountList, mouse.x, mouse.y).y
+                                    const deltaY = currentY - pressY
+                                    if (!started && Math.abs(deltaY) >= 4) {
+                                        started = true
+                                        accountDrag.begin(accountRow.index, accountRow, pressInRowY)
+                                    }
+                                    if (started) accountDrag.update(deltaY)
+                                }
+                                onReleased: {
+                                    if (started) accountDrag.commit()
+                                    started = false
+                                }
+                                onCanceled: {
+                                    if (started) accountDrag.cancel()
+                                    started = false
+                                }
+                            }
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Up) {
+                                    accountDrag.moveBy(accountRow.index, -1)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Down) {
+                                    accountDrag.moveBy(accountRow.index, 1)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Escape && accountDrag.active) {
+                                    accountDrag.cancel()
+                                    event.accepted = true
+                                }
+                            }
+                        }
                         leading: AccountAvatar {
                             name: accountRow.modelData.name
                             tone: accountRow.modelData.tone

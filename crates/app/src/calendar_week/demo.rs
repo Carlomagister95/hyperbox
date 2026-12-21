@@ -22,7 +22,9 @@ use std::{
 pub(super) fn fixture(accounts: &[Account]) -> Result<SqliteStore> {
     let mut store = SqliteStore::in_memory()?;
     let mut by_name = HashMap::new();
-    for account in accounts {
+    let mut ordered = accounts.to_vec();
+    ordered.sort_by_key(|a| a.id);
+    for account in &ordered {
         let id = store.add_account(account)?;
         // The server colors of the CalendarWeek artboard: Google, Fastmail and a
         // Nextcloud blue near Personal; On call has none.
@@ -338,7 +340,19 @@ pub(crate) fn read<R>(
     if cache.is_none() {
         *cache = Some(fixture(accounts)?);
     }
-    f(cache.as_mut().expect("calendar fixture initialized"))
+    let store = cache.as_mut().expect("calendar fixture initialized");
+    // Keep account metadata (names, colors, sort order) in sync with the live demo Service.
+    let existing: std::collections::HashSet<_> =
+        store.accounts()?.into_iter().map(|a| a.id).collect();
+    let updates: Vec<Account> = accounts
+        .iter()
+        .filter(|a| existing.contains(&a.id))
+        .cloned()
+        .collect();
+    if !updates.is_empty() {
+        store.update_accounts(&updates)?;
+    }
+    f(store)
 }
 
 // Monday first, local minutes from midnight. Matches the approved CalendarWeek artboard.

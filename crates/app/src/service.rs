@@ -525,7 +525,11 @@ impl Service {
             .ok_or_else(|| Error::Invalid("The demo cannot add accounts.".into()))?;
         let _changing = self.account_changes.lock().await;
         let tones: Vec<u8> = self.accounts_ref().values().map(|a| a.tone).collect();
-        let account = make(free_tone(&tones));
+        let next_order = crate::account_order::next_position(self.accounts_ref().values());
+        let mut account = make(free_tone(&tones));
+        if let Some(pos) = next_order {
+            account.settings = crate::account_order::with_position(&account.settings, pos);
+        }
         let id = self.engine.add_account(adding::pending(&account)).await?;
         let stored = match secrets.store(id, SecretKind::Password, &password).await {
             Ok(()) => match &calendar_password {
@@ -855,10 +859,21 @@ impl Service {
         self.save_accounts(accounts).await
     }
 
+    /// Saves the display order of every connected Account (`order` must name each Account once).
+    pub async fn reorder_accounts(&self, order: &[AccountId]) -> Result<()> {
+        let _changing = self.account_changes.lock().await;
+        let current = self.accounts();
+        let Some(updated) = crate::account_order::reorder(&current, order)? else {
+            return Ok(());
+        };
+        self.save_accounts(updated).await
+    }
+
     async fn save_accounts(&self, accounts: Vec<Account>) -> Result<()> {
         self.engine.update_accounts(accounts.clone()).await?;
         self.accounts
             .send_modify(|map| map.extend(accounts.into_iter().map(|a| (a.id, a))));
+        self.calendar_changed();
         Ok(())
     }
 
@@ -961,10 +976,10 @@ impl Service {
         self.accounts_ref().contains_key(&id)
     }
 
-    /// Every Account, by tone.
+    /// Every Account, in custom sort order (falling back to tone and id).
     pub fn accounts(&self) -> Vec<Account> {
         let mut all: Vec<Account> = self.accounts_ref().values().cloned().collect();
-        all.sort_by_key(|a| (a.tone, a.id));
+        crate::account_order::sort(&mut all);
         all
     }
 
@@ -1781,6 +1796,129 @@ mod tests {
             .unwrap();
         assert!(service.needs_setup());
         service.runtime.block_on(service.engine.shutdown());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Reordering Accounts persists in SQLite across restarts, notifies `watch_accounts`, appends
+    /// newly added Accounts at the end, preserves relative order on removal, and rejects invalid
+    /// reorder requests without changing stored order.
+    #[test]
+    fn reorder_accounts_persists_across_restart_and_appends_new_accounts() {
+        let dir =
+            std::env::temp_dir().join(format!("hyperbox-reorder-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = ImapSettings::from_account(&imap_account()).unwrap();
+        let secrets = Arc::new(MemorySecrets::new());
+
+        let service = real_service(&dir, secrets.clone());
+        let a = service
+            .runtime
+            .block_on(service.add_imap_account(
+                "alpha@example.com",
+                "Alpha",
+                ProfileId::Generic,
+                settings.clone(),
+                "pw-a".into(),
+                None,
+                None,
+            ))
+            .unwrap();
+        let b = service
+            .runtime
+            .block_on(service.add_imap_account(
+                "beta@example.com",
+                "Beta",
+                ProfileId::Generic,
+                settings.clone(),
+                "pw-b".into(),
+                None,
+                None,
+            ))
+            .unwrap();
+        let c = service
+            .runtime
+            .block_on(service.add_imap_account(
+                "gamma@example.com",
+                "Gamma",
+                ProfileId::Generic,
+                settings.clone(),
+                "pw-c".into(),
+                None,
+                None,
+            ))
+            .unwrap();
+
+        let ids = |s: &Service| {
+            s.accounts()
+                .into_iter()
+                .map(|acc| acc.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&service), vec![a.id, b.id, c.id]);
+
+        // Invalid reorder requests are rejected and do not mutate stored order.
+        assert!(matches!(
+            service
+                .runtime
+                .block_on(service.reorder_accounts(&[a.id, a.id, c.id])),
+            Err(Error::Invalid(_))
+        ));
+        assert!(matches!(
+            service
+                .runtime
+                .block_on(service.reorder_accounts(&[a.id, b.id, AccountId(999)])),
+            Err(Error::NotFound(_))
+        ));
+        assert!(matches!(
+            service
+                .runtime
+                .block_on(service.reorder_accounts(&[a.id, b.id])),
+            Err(Error::Invalid(_))
+        ));
+        assert_eq!(ids(&service), vec![a.id, b.id, c.id]);
+
+        let watcher = service.watch_accounts();
+        let epoch_before = service.calendar_epoch();
+        service
+            .runtime
+            .block_on(service.reorder_accounts(&[c.id, a.id, b.id]))
+            .unwrap();
+        assert_eq!(ids(&service), vec![c.id, a.id, b.id]);
+        assert!(watcher.has_changed().unwrap());
+        assert!(service.calendar_epoch() > epoch_before);
+        service.runtime.block_on(service.engine.shutdown());
+
+        // Reopen from disk: custom order must survive restart.
+        let reopened = real_service(&dir, secrets);
+        assert_eq!(ids(&reopened), vec![c.id, a.id, b.id]);
+
+        // A newly added Account appends to the end with an explicit sort_order.
+        let d = reopened
+            .runtime
+            .block_on(reopened.add_imap_account(
+                "delta@example.com",
+                "Delta",
+                ProfileId::Generic,
+                settings,
+                "pw-d".into(),
+                None,
+                None,
+            ))
+            .unwrap();
+        assert_eq!(ids(&reopened), vec![c.id, a.id, b.id, d.id]);
+        assert_eq!(
+            crate::account_order::position(&reopened.account(d.id).unwrap()),
+            Some(3)
+        );
+
+        // Removing a middle Account keeps remaining relative order intact.
+        reopened
+            .runtime
+            .block_on(reopened.remove_account(a.id))
+            .unwrap();
+        assert_eq!(ids(&reopened), vec![c.id, b.id, d.id]);
+
+        reopened.runtime.block_on(reopened.engine.shutdown());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
