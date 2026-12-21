@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Suggest a feature
+    url: https://github.com/daedlock/hyperbox/discussions/new?category=ideas
+    about: Ideas and feature requests go to Discussions › Ideas, where other people can vote for them.
   - name: How to report a bug
     url: https://github.com/daedlock/hyperbox/blob/main/docs/bug-report.md
     about: Where the log and crash files are, how to get more detail, and what to remove first.
