@@ -11,10 +11,10 @@ every crate that depends on one. Then it runs, in this order, and stops at the f
   clippy  cargo clippy on those crates, all targets, -D warnings
   test    their tests: cargo nextest (profile ci: one retry, a pass on it is reported as flaky)
   qml     the QML tests that use what changed (hb.py qmltest --changed), 8 at a time, when QML,
-          the kit, the app or the demo data changed; every QML test with --full (main, nightly)
+          the kit, the app or the demo data changed; every QML test with --full (nightly)
 
-A change to the build setup (Cargo.toml, Cargo.lock, .cargo/, rust-toolchain.toml, the CI files)
-checks everything, as `--full` does. A file outside the crates (docs, packaging) checks only fmt.
+A change to the build setup (Cargo.toml, Cargo.lock, .cargo/, rust-toolchain.toml, ci.yml, the CI
+tools and image) checks everything, as `--full` does. A file outside the crates (docs, packaging) checks only fmt.
 A .qml file runs no Rust job: the QML tests read QML from the source folders.
 `--plan` prints the plan and runs nothing; `--step` runs only the named steps. `--no-qt` leaves
 out the crates that build Qt's C++ (cxx-qt), the crates that use them and the QML tests: GitHub's
@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # Their tst_*.qml run in the qml step: the kit, the app and the demo data the app tests show.
 QML = {"hyperbox", "hyperbox-ui", "hyperbox-demo"}
 EVERYTHING = ("Cargo.toml", "Cargo.lock", ".cargo/", ".config/nextest.toml", "rust-toolchain.toml",
-              ".github/workflows/", "tools/ci.py", "tools/hb.py", "packaging/ci/")
+              ".github/workflows/ci.yml", "tools/ci.py", "tools/hb.py", "packaging/ci/")
 STEPS = ("fmt", "clippy", "test", "qml")
 
 
@@ -132,8 +132,8 @@ def main():
     tests = "not test(qml_tests)" + (quick if args.no_qt else "")
     test = (["cargo", "nextest", "run", "--profile", "ci", *packages(p["crates"]), "-E", tests]
             if nextest else ["cargo", "test", *packages(p["crates"]), "--", "--skip", "qml_tests"])
-    # A pull request runs the QML tests that use what changed; main and the nightly run all of
-    # them (docs/ci.md: on the shared runner a few of the 339 hit timing races in each full run).
+    # A pull request runs the QML tests that use what changed; the nightly run runs all of them
+    # (docs/ci.md: on the shared runner a few of the 339 hit timing races in each full run).
     qml = ["python3", "tools/hb.py", "qmltest", "--retry", "--all" if p["full"] else "--changed"]
     if sys.platform == "linux":
         # Tests that start the app's host need a display and a session bus (single_instance); the

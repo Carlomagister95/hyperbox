@@ -6,15 +6,14 @@
 #                 onto main (clippy, tests, the QML tests that use what changed), in a container
 #                 with a warm cache. From a fork: GitHub's own runner, formatting and the plain
 #                 Rust crates (no Qt); fork code never runs on our machines.
-#   push to main  The whole gate on main itself, every QML test too, so a break between two pull
-#                 requests shows at once, and the cache follows main. The same each night.
+#   each night    The whole gate on main, every QML test too: it shows a break between two pull
+#                 requests that passed alone. A push to main runs nothing: its pull request ran
+#                 the gate on the same merge.
 #
 # `ci-ok` is the one required check: a pull request merges only when it passes.
 name: CI
 on:
   pull_request:
-    branches: [main]
-  push:
     branches: [main]
   schedule:
     - cron: "30 2 * * *"
@@ -79,8 +78,8 @@ jobs:
           echo "TARGET=/cache/target-$hash" >> "$GITHUB_ENV"
       - name: Gate
         env:
-          # A pull request checks what it changes (its checkout is the merge onto main); main
-          # and the nightly run check everything.
+          # A pull request checks what it changes (its checkout is the merge onto main); the
+          # nightly run checks everything.
           BASE: ${{ github.event.pull_request.base.sha }}
           FULL: ${{ github.event_name != 'pull_request' && '--full' || '' }}
         run: |
