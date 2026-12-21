@@ -135,6 +135,7 @@ Item {
     readonly property alias remoteImages: remoteImages
     readonly property alias loginSwitch: loginSwitch
     readonly property alias accountList: accountList
+    readonly property alias accountDrag: accountDrag
     readonly property alias accountPage: accountPage
     readonly property alias removeDialog: removeDialog
     readonly property alias toast: toast
@@ -253,12 +254,14 @@ Item {
         else stack.set(want)
         wasNarrow = narrow
     }
-    onNarrowChanged: syncStack()
-    onListOpenChanged: syncStack()
-    onSectionChanged: syncStack()
+    onNarrowChanged: { syncStack(); accountDrag.leaveIfAway() }
+    onListOpenChanged: { syncStack(); accountDrag.leaveIfAway() }
+    onSectionChanged: { syncStack(); accountDrag.leaveIfAway() }
     onAccountChanged: syncStack()
     onAiViewChanged: syncStack()
     onAgentChanged: syncStack()
+    onAddingChanged: accountDrag.leaveIfAway()
+    onVisibleChanged: accountDrag.leaveIfAway()
     Component.onCompleted: syncStack()
 
     // The account's "Archive folder" choice: read when its page opens and after each change.
@@ -266,7 +269,7 @@ Item {
         if (fresh) accountPage.archiveFacts = null
         if (account?.archivePicker) MailService.archiveFolders(account.id)
     }
-    onAccountIdChanged: requestArchive(true)
+    onAccountIdChanged: { requestArchive(true); accountDrag.leaveIfAway() }
 
     // FixBridgeCert: the certificates, whenever the card shows.
     function requestBridge() {
@@ -374,7 +377,7 @@ Item {
             if (error !== "") root.showToast(error, true)
         }
         function onAccountOrderSaved(error) {
-            if (error !== "") root.showToast(error, true)
+            accountDrag.onSaved(error)
         }
         // A card's new app password or "Try again".
         function onFixFinished(account, state, text) {
@@ -1022,8 +1025,11 @@ Item {
         }
     }
 
-    QtObject {
+    // Hidden Item rather than QtObject: Qt 6.12.0 incremental GC can drop declared properties
+    // on non-visual objects created while a collection runs (QTBUG-152364).
+    Item {
         id: accountDrag
+        visible: false
         property int fromIndex: -1
         property int toIndex: -1
         property real offsetY: 0
@@ -1032,7 +1038,17 @@ Item {
         property real maxOffsetY: 0
         property real startPointerY: 0
         property int pendingFocusId: -1
-        readonly property bool active: fromIndex >= 0
+        property bool pending: false
+        property bool inFlight: false
+        property var sentIds: null
+        property var queuedIds: null
+        readonly property bool active: fromIndex >= 0 && !pending
+        readonly property bool holding: fromIndex >= 0
+
+        function sameIds(a, b) {
+            return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+                && a.every((v, i) => v === b[i])
+        }
 
         function rows() {
             const list = []
@@ -1043,9 +1059,22 @@ Item {
             return list
         }
 
+        function dispatch(ids) {
+            if (inFlight) {
+                queuedIds = ids.slice()
+                return
+            }
+            inFlight = true
+            sentIds = ids.slice()
+            queuedIds = null
+            MailService.reorderAccounts(JSON.stringify(ids))
+        }
+
         function begin(index, row, pointerInRowY) {
+            if (pending || inFlight) return
             const list = rows()
             if (list.length < 2 || index < 0 || index >= list.length || !row) return
+            pending = false
             fromIndex = index
             toIndex = index
             rowHeight = row.height
@@ -1075,45 +1104,121 @@ Item {
             if (!active) return
             const from = fromIndex
             const to = toIndex
-            cancel()
-            if (from === to || from < 0 || to < 0 || from >= root.accounts.length || to >= root.accounts.length) return
+            if (from === to || from < 0 || to < 0 || from >= root.accounts.length || to >= root.accounts.length) {
+                cancel()
+                return
+            }
+            // Hold the settled visual positions until the async SQLite write updates `root.accounts`.
+            const list = rows()
+            if (from < list.length && to < list.length) {
+                const settled = to > from
+                    ? (list[to].y + list[to].height) - (list[from].y + list[from].height)
+                    : list[to].y - list[from].y
+                offsetY = Math.max(minOffsetY, Math.min(maxOffsetY, settled))
+            }
+            pending = true
             const ids = root.accounts.map(a => a.id)
             const moved = ids.splice(from, 1)[0]
             ids.splice(to, 0, moved)
-            MailService.reorderAccounts(JSON.stringify(ids))
+            dispatch(ids)
         }
 
-        function cancel() {
+        function clearDrag() {
             fromIndex = -1
             toIndex = -1
             offsetY = 0
             rowHeight = 0
+            pending = false
         }
 
-        function moveBy(index, delta) {
-            const to = index + delta
-            if (index < 0 || to < 0 || to >= root.accounts.length) return
-            const ids = root.accounts.map(a => a.id)
-            const moved = ids.splice(index, 1)[0]
-            ids.splice(to, 0, moved)
+        function cancel() {
+            clearDrag()
+        }
+
+        function resetForLeave() {
+            clearDrag()
+            queuedIds = null
+            pendingFocusId = -1
+        }
+
+        function onAccountsPage() {
+            return root.visible && root.section === qsTr("Accounts") && root.accountId < 0
+                && !root.adding && !(root.narrow && root.listOpen)
+        }
+
+        function leaveIfAway() {
+            if (!onAccountsPage()) resetForLeave()
+        }
+
+        function focusHandle(id) {
+            if (id < 0 || !onAccountsPage()) return false
+            for (let i = 0; i < accountRepeater.count; ++i) {
+                const row = accountRepeater.itemAt(i)
+                if (row && row.modelData.id === id && row.dragHandleItem) {
+                    row.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
+                    return true
+                }
+            }
+            return false
+        }
+
+        function moveBy(accountId, delta) {
+            const base = (queuedIds ?? sentIds ?? root.accounts.map(a => a.id)).slice()
+            const from = base.indexOf(accountId)
+            const to = from + delta
+            if (from < 0 || to < 0 || to >= base.length) return
+            const moved = base.splice(from, 1)[0]
+            base.splice(to, 0, moved)
             pendingFocusId = moved
-            MailService.reorderAccounts(JSON.stringify(ids))
+            dispatch(base)
+        }
+
+        function onSaved(error) {
+            inFlight = false
+            if (error !== "") {
+                sentIds = null
+                queuedIds = null
+                pendingFocusId = -1
+                clearDrag()
+                root.showToast(error, true)
+                return
+            }
+            if (queuedIds !== null) {
+                const next = queuedIds
+                queuedIds = null
+                dispatch(next)
+                return
+            }
+            const currentIds = root.accounts.map(a => a.id)
+            if (sentIds === null || sameIds(currentIds, sentIds)) {
+                sentIds = null
+                clearDrag()
+                pendingFocusId = -1
+            }
         }
     }
 
     onAccountsChanged: {
-        if (accountDrag.active) accountDrag.cancel()
+        accountDrag.clearDrag()
+        const currentIds = root.accounts.map(a => a.id)
+        if (accountDrag.sentIds !== null) {
+            if (accountDrag.sameIds(currentIds, accountDrag.sentIds)) {
+                accountDrag.sentIds = null
+            } else if (currentIds.length !== accountDrag.sentIds.length
+                    || !currentIds.every(id => accountDrag.sentIds.includes(id))) {
+                accountDrag.sentIds = null
+                accountDrag.queuedIds = null
+                accountDrag.pendingFocusId = -1
+            }
+        }
         if (accountDrag.pendingFocusId >= 0) {
             const id = accountDrag.pendingFocusId
-            accountDrag.pendingFocusId = -1
+            accountDrag.focusHandle(id)
             Qt.callLater(() => {
-                for (let i = 0; i < accountRepeater.count; ++i) {
-                    const row = accountRepeater.itemAt(i)
-                    if (row && row.modelData.id === id && row.dragHandleItem) {
-                        row.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
-                        break
-                    }
-                }
+                if (accountDrag.pendingFocusId !== id) return
+                accountDrag.focusHandle(id)
+                if (!accountDrag.inFlight && accountDrag.queuedIds === null && accountDrag.sentIds === null)
+                    accountDrag.pendingFocusId = -1
             })
         }
     }
@@ -1130,6 +1235,13 @@ Item {
                 Repeater {
                     id: accountRepeater
                     model: root.accounts
+                    onItemAdded: (index, item) => {
+                        if (accountDrag.pendingFocusId >= 0 && item && item.modelData
+                                && item.modelData.id === accountDrag.pendingFocusId
+                                && item.dragHandleItem && accountDrag.onAccountsPage()) {
+                            item.dragHandleItem.forceActiveFocus(Qt.TabFocusReason)
+                        }
+                    }
                     delegate: SettingRow {
                         id: accountRow
                         required property int index
@@ -1140,6 +1252,7 @@ Item {
                         // The one fix that works from the list: a fix card, or a browser sign-in again.
                         readonly property string action: fix === "bridgeCert" ? qsTr("Review") : fix ? qsTr("Fix")
                             : state?.state === "signIn" && ["google", "microsoft"].includes(modelData.signIn) ? qsTr("Sign in again") : ""
+                        readonly property bool isMovedRow: accountDrag.holding && accountDrag.fromIndex === index
                         readonly property bool isDragged: accountDrag.active && accountDrag.fromIndex === index
                         readonly property alias dragHandleItem: dragHandleControl
                         objectName: "accountRow"
@@ -1154,17 +1267,17 @@ Item {
                             : accountDrag.toIndex < accountDrag.fromIndex ? -1
                             : accountDrag.toIndex > accountDrag.fromIndex ? 1 : 0
                         divider: !isDragged && index > 0
-                        z: isDragged ? 10 : 0
+                        z: isMovedRow ? 10 : 0
                         opacity: isDragged ? 0.96 : 1
                         onClicked: root.openAccount(modelData.id)
                         transform: Translate {
-                            y: accountRow.isDragged ? accountDrag.offsetY
-                                : !accountDrag.active ? 0
+                            y: accountRow.isMovedRow ? accountDrag.offsetY
+                                : !accountDrag.holding ? 0
                                 : accountDrag.fromIndex < accountDrag.toIndex && accountRow.index > accountDrag.fromIndex && accountRow.index <= accountDrag.toIndex ? -accountDrag.rowHeight
                                 : accountDrag.fromIndex > accountDrag.toIndex && accountRow.index >= accountDrag.toIndex && accountRow.index < accountDrag.fromIndex ? accountDrag.rowHeight
                                 : 0
                             Behavior on y {
-                                enabled: accountDrag.active && !accountRow.isDragged && Theme.motionScale > 0
+                                enabled: accountDrag.active && !accountRow.isMovedRow && Theme.motionScale > 0
                                 NumberAnimation {
                                     duration: Theme.duration.fast * Theme.motionScale
                                     easing.type: Easing.BezierSpline
@@ -1180,7 +1293,7 @@ Item {
                             height: 32
                             activeFocusOnTab: visible
                             Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Reorder %1").arg(accountRow.modelData.name)
+                            Accessible.name: qsTr("Reorder %1, %2 of %3").arg(accountRow.modelData.name).arg(accountRow.index + 1).arg(root.accounts.length)
                             Accessible.description: qsTr("Drag or press Up or Down to change account order")
                             Rectangle {
                                 anchors.fill: parent
@@ -1234,10 +1347,12 @@ Item {
                             }
                             Keys.onPressed: event => {
                                 if (event.key === Qt.Key_Up) {
-                                    accountDrag.moveBy(accountRow.index, -1)
+                                    accountDrag.moveBy(accountRow.modelData.id, -1)
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Down) {
-                                    accountDrag.moveBy(accountRow.index, 1)
+                                    accountDrag.moveBy(accountRow.modelData.id, 1)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                                     event.accepted = true
                                 } else if (event.key === Qt.Key_Escape && accountDrag.active) {
                                     accountDrag.cancel()

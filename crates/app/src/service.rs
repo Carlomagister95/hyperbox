@@ -1242,7 +1242,7 @@ mod tests {
     use hyperbox_core::contract::BoxFuture;
     use hyperbox_imap::{Security, Server};
 
-    fn imap_account() -> Account {
+    pub(super) fn imap_account() -> Account {
         let settings = ImapSettings {
             imap: Server {
                 host: "127.0.0.1".into(),
@@ -1542,7 +1542,7 @@ mod tests {
     }
 
     /// A real-mode service on a store in `dir` with these secrets.
-    fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
+    pub(super) fn real_service(dir: &Path, secrets: Arc<dyn Secrets>) -> Service {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let parts = runtime.block_on(Service::open_real(dir, secrets)).unwrap();
         Service {

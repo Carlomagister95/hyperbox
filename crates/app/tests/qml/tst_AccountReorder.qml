@@ -7,11 +7,14 @@ import "../../../ui/tests/support/reveal.js" as Scroll
 
 // Run by crates/app/tests/qml.rs. Drag handles on Settings › Accounts:
 // - each account row shows a drag handle when 2+ accounts exist;
-// - clicking a handle does not open the account page, while clicking the row body still does;
-// - dragging a handle reorders accounts and propagates immediately to MailService, Settings,
-//   the mail sidebar, Compose "From" accounts, G 1 shortcut, and Calendar;
-// - keyboard Up/Down on a focused handle reorders and preserves focus on that account's handle;
-// - pressing Escape during a drag cancels without changing order;
+// - clicking or pressing Return/Space on a handle does not open the account page, while clicking
+//   the row body still does;
+// - dragging a handle holds settled drop positions without snap-back flicker and propagates order
+//   to MailService, Settings, the mail sidebar, Compose "From" accounts, Agents columns, G 1
+//   shortcut, and Calendar;
+// - keyboard Up/Down (including rapid back-to-back presses) reorders and preserves focus on that
+//   account's handle, and backend save errors clear pending focus state;
+// - pressing Escape during a drag cancels immediately without saving a reorder;
 // - with 1 account left, the drag handle is hidden.
 Item {
     id: test
@@ -78,6 +81,17 @@ Item {
     property var initialIds: []
     property var draggedIds: []
     property var keyboardIds: []
+    property int saveSignals: 0
+    property int escapeSavesBefore: 0
+    property string lastSaveError: ""
+
+    Connections {
+        target: MailService
+        function onAccountOrderSaved(error) {
+            test.saveSignals++
+            test.lastSaveError = error
+        }
+    }
 
     StepDriver {
         id: driver
@@ -100,11 +114,15 @@ Item {
                   check(handles.length === test.initialIds.length, "one drag handle per account, got " + handles.length)
                   // Clicking the drag handle without moving must not open the account page.
                   test.click(handles[0])
+                  // Pressing Return or Space on a focused drag handle must not open the account page either.
+                  handles[0].forceActiveFocus(Qt.TabFocusReason)
+                  events.keyClick(Qt.Key_Return, Qt.NoModifier, -1)
+                  events.keyClick(Qt.Key_Space, Qt.NoModifier, -1)
               } },
-            { what: "clicking a drag handle does not open the account page",
+            { what: "clicking or pressing Return/Space on a drag handle does not open the account page",
               until: () => test.pages.accountList.visible && !test.page.visible,
               then: () => {
-                  check(!test.page.visible, "account page stayed closed after clicking handle")
+                  check(!test.page.visible, "account page stayed closed after clicking/pressing Return/Space on handle")
                   // Clicking the row body still opens the account page.
                   const row = test.accountRows()[0]
                   events.mouseClick(row, 160, row.height / 2, Qt.LeftButton, Qt.NoModifier, -1)
@@ -126,70 +144,103 @@ Item {
                   events.mouseMove(main.contentItem, start.x, (start.y + target.y) / 2, -1, Qt.LeftButton, Qt.NoModifier)
                   events.mouseMove(main.contentItem, start.x, target.y, -1, Qt.LeftButton, Qt.NoModifier)
                   events.mouseRelease(main.contentItem, start.x, target.y, Qt.LeftButton, Qt.NoModifier, -1)
+                  // Drop must hold settled row positions while async SQLite write is in flight (no snap-back flicker).
+                  check(test.pages.accountDrag.pending, "drop holds pending state until accountsChanged")
+                  check(test.pages.accountDrag.holding, "drop keeps holding transforms until accountsChanged")
+                  check(!test.pages.accountDrag.active, "drop clears active drag state immediately on release")
               } },
-            { what: "drag reorder propagates to MailService, Settings, sidebar, and Compose",
+            { what: "drag reorder propagates to MailService, Settings, sidebar, Compose, and Agents",
               until: () => test.sameIds(test.accountIds(), test.draggedIds)
                   && test.sameIds(test.shell.sidebarAccounts.map(a => a.id), test.draggedIds)
-                  && test.sameIds(test.shell.compose.accounts.map(a => a.id), test.draggedIds),
+                  && test.sameIds(test.shell.compose.accounts.map(a => a.id), test.draggedIds)
+                  && test.sameIds(JSON.parse(Agents.columnsJson).map(c => c.id), test.draggedIds)
+                  && !test.pages.accountDrag.holding
+                  && !test.pages.accountDrag.inFlight,
               then: () => {
                   const rowIds = test.accountRows().map(r => r.modelData.id)
                   check(test.sameIds(rowIds, test.draggedIds), "Settings rows match dragged order: " + JSON.stringify(rowIds))
-                  // Keyboard reorder: focus row 2's handle and press Up to move it to index 1.
+                  // Rapid keyboard reorder: focus row 2's handle and press Up twice back-to-back.
                   const handle = test.dragHandleOf(test.accountRows()[2])
                   check(handle !== null, "third row drag handle exists")
-                  test.keyboardIds = [test.draggedIds[0], test.draggedIds[2], test.draggedIds[1]]
+                  test.keyboardIds = [test.draggedIds[2], test.draggedIds[0], test.draggedIds[1]]
                   handle.forceActiveFocus(Qt.TabFocusReason)
                   events.keyClick(Qt.Key_Up, Qt.NoModifier, -1)
+                  events.keyClick(Qt.Key_Up, Qt.NoModifier, -1)
               } },
-            { what: "keyboard Up reorders and preserves focus on the moved handle",
+            { what: "rapid keyboard Up/Up reorders all the way to top and preserves focus on the moved handle",
               until: () => test.sameIds(test.accountIds(), test.keyboardIds)
                   && test.sameIds(test.shell.sidebarAccounts.map(a => a.id), test.keyboardIds)
-                  && main.activeFocusItem === test.dragHandleOf(test.accountRows()[1]),
+                  && !test.pages.accountDrag.inFlight
+                  && main.activeFocusItem === test.dragHandleOf(test.accountRows()[0]),
               then: () => {
-                  check(test.accountRows()[1].modelData.id === test.keyboardIds[1], "moved row is at index 1")
-                  // Keyboard Down on row 1 moves it back down to index 2, preserving focus.
+                  check(test.accountRows()[0].modelData.id === test.keyboardIds[0], "moved row reached index 0")
+                  // Keyboard Down on row 0 moves it to index 1, preserving focus.
+                  test.keyboardIds = [test.keyboardIds[1], test.keyboardIds[0], test.keyboardIds[2]]
                   events.keyClick(Qt.Key_Down, Qt.NoModifier, -1)
               } },
-            { what: "keyboard Down reorders back and preserves focus",
-              until: () => test.sameIds(test.accountIds(), test.draggedIds)
-                  && main.activeFocusItem === test.dragHandleOf(test.accountRows()[2]),
+            { what: "keyboard Down reorders to index 1 and preserves focus",
+              until: () => test.sameIds(test.accountIds(), test.keyboardIds)
+                  && !test.pages.accountDrag.inFlight
+                  && main.activeFocusItem === test.dragHandleOf(test.accountRows()[1]),
               then: () => {
-                  // Drag row 1 UP above row 0 so the final order is completely reversed from initial.
+                  // A failed reorder clears pendingFocusId so later accountsChanged cannot steal focus.
+                  test.pages.accountDrag.pendingFocusId = test.keyboardIds[0]
+                  test.lastSaveError = ""
+                  MailService.reorderAccounts("[]")
+              } },
+            { what: "backend reorder error clears pendingFocusId and shows error toast",
+              until: () => test.lastSaveError !== "" && test.pages.accountDrag.pendingFocusId === -1 && test.pages.toast.visible && test.pages.toast.error,
+              then: () => {
+                  check(test.pages.accountDrag.pendingFocusId === -1, "pendingFocusId cleared on save error")
+                  check(!test.pages.accountDrag.holding, "holding cleared on save error")
+                  test.pages.toast.dismiss()
+              } },
+            { what: "error toast closes before dragging row 2 up",
+              until: () => !test.pages.toast.visible,
+              then: () => {
+                  // Drag row 2 UP above row 0 so the final order is completely reversed from initial.
                   const rows = test.accountRows()
-                  const handle = test.dragHandleOf(rows[1])
+                  const handle = test.dragHandleOf(rows[2])
                   const start = handle.mapToItem(main.contentItem, handle.width / 2, handle.height / 2)
                   const target = rows[0].mapToItem(main.contentItem, handle.width / 2, rows[0].height * 0.2)
-                  test.keyboardIds = [test.draggedIds[1], test.draggedIds[0], test.draggedIds[2]]
+                  test.keyboardIds = [test.keyboardIds[2], test.keyboardIds[0], test.keyboardIds[1]]
                   check(!test.sameIds(test.keyboardIds, test.initialIds), "final order differs from initial")
                   events.mousePress(main.contentItem, start.x, start.y, Qt.LeftButton, Qt.NoModifier, -1)
                   events.mouseMove(main.contentItem, start.x, start.y - 10, -1, Qt.LeftButton, Qt.NoModifier)
+                  events.mouseMove(main.contentItem, start.x, (start.y + target.y) / 2, -1, Qt.LeftButton, Qt.NoModifier)
                   events.mouseMove(main.contentItem, start.x, target.y, -1, Qt.LeftButton, Qt.NoModifier)
                   events.mouseRelease(main.contentItem, start.x, target.y, Qt.LeftButton, Qt.NoModifier, -1)
               } },
             { what: "drag UP reorders row 1 to top, then test Escape cancel",
               until: () => test.sameIds(test.accountIds(), test.keyboardIds)
-                  && test.sameIds(test.shell.sidebarAccounts.map(a => a.id), test.keyboardIds),
+                  && test.sameIds(test.shell.sidebarAccounts.map(a => a.id), test.keyboardIds)
+                  && test.sameIds(JSON.parse(Agents.columnsJson).map(c => c.id), test.keyboardIds)
+                  && !test.pages.accountDrag.inFlight,
               then: () => {
-                  // Drag row 0 down, then press Escape to cancel: order must stay unchanged.
+                  // Drag row 0 down, verify drag is active, then press Escape to cancel before release.
                   const rows = test.accountRows()
                   const handle = test.dragHandleOf(rows[0])
                   const start = handle.mapToItem(main.contentItem, handle.width / 2, handle.height / 2)
                   const target = rows[2].mapToItem(main.contentItem, handle.width / 2, rows[2].height * 0.8)
+                  test.escapeSavesBefore = test.saveSignals
                   handle.forceActiveFocus(Qt.TabFocusReason)
                   events.mousePress(main.contentItem, start.x, start.y, Qt.LeftButton, Qt.NoModifier, -1)
+                  events.mouseMove(main.contentItem, start.x, start.y + 10, -1, Qt.LeftButton, Qt.NoModifier)
                   events.mouseMove(main.contentItem, start.x, target.y, -1, Qt.LeftButton, Qt.NoModifier)
+                  check(test.pages.accountDrag.active, "drag became active before Escape")
+                  check(test.pages.accountDrag.toIndex === 2, "drag targeted index 2 before Escape")
                   events.keyClick(Qt.Key_Escape, Qt.NoModifier, -1)
+                  check(!test.pages.accountDrag.active, "Escape synchronously cancelled active drag")
+                  check(!test.pages.accountDrag.holding, "Escape cleared holding transforms")
                   events.mouseRelease(main.contentItem, start.x, target.y, Qt.LeftButton, Qt.NoModifier, -1)
-              } },
-            { what: "Escape cancels drag without changing order, then return to mail",
-              until: () => test.sameIds(test.accountIds(), test.keyboardIds),
-              then: () => {
-                  check(test.sameIds(test.accountIds(), test.keyboardIds), "order unchanged after Esc cancel")
+                  check(!test.pages.accountDrag.pending && !test.pages.accountDrag.inFlight, "release after Escape did not start a save")
                   test.click(test.find(main.contentItem, "Back to mail"))
               } },
-            { what: "mail returns and account 1 shortcut target opens the new first account",
+            { what: "mail returns with order unchanged after Escape cancel and account 1 shortcut target opens the new first account",
               until: () => test.shell.visible && !test.settings.visible && test.shell.mailKeys,
               then: () => {
+                  check(test.saveSignals === test.escapeSavesBefore, "Escape cancel never emitted accountOrderSaved")
+                  check(test.sameIds(test.accountIds(), test.keyboardIds), "order unchanged after Esc cancel")
                   test.shell.goAccount(0)
               } },
             { what: "account 1 selects the reordered first account",
