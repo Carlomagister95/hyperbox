@@ -78,8 +78,8 @@ Item {
                         "a built-in key has no ×")
                   check(test.row("mail.toggleRead").recorder === null, "a row makes its recorder only when it records")
               } },
-            // The page is made in the background and its rows settle over a few frames: scroll to
-            // the + until it stays in view, then click it.
+            // A new page's rows can settle over a few frames on a loaded runner: scroll to the +
+            // until it stays in view, then click it.
             { what: "the + is in view", until: () => { Scroll.reveal(test.row("mail.toggleRead").plus); return test.inView(test.row("mail.toggleRead").plus) },
               then: () => test.click(test.row("mail.toggleRead").plus) },
             { what: "the + opens the recorder", until: () => test.page.recordingAction === "mail.toggleRead" && test.row("mail.toggleRead").recorder.activeFocus,
