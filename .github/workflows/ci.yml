@@ -4,8 +4,9 @@
 #
 #   pull_request  From a branch of this repo: the gate on our runner, on the pull request merged
 #                 onto main (clippy, tests, the QML tests that use what changed), in a container
-#                 with a warm cache. From a fork: GitHub's own runner, formatting and the plain
-#                 Rust crates (no Qt); fork code never runs on our machines.
+#                 with a warm cache. A change that needs no Qt (docs, packaging) runs on GitHub's
+#                 own runner, so it does not wait for ours. From a fork: always GitHub's runner,
+#                 formatting and the plain Rust crates (no Qt); fork code never runs on our machines.
 #   each night    The whole gate on main, every QML test too: it shows a break between two pull
 #                 requests that passed alone. A push to main runs nothing: its pull request ran
 #                 the gate on the same merge.
@@ -18,12 +19,6 @@ on:
   schedule:
     - cron: "30 2 * * *"
   workflow_dispatch:
-    inputs:
-      runner:
-        description: Where the gate runs
-        type: choice
-        options: [auto, ours, github]
-        default: auto
 permissions:
   contents: read
 concurrency:
@@ -34,10 +29,26 @@ env:
   # The same version as packaging/ci/Dockerfile.
   RUST_VERSION: "1.95.0"
 jobs:
+  # What a pull request needs: `qt` sends it to our runner, the only one with Qt.
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      qt: ${{ steps.plan.outputs.qt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 tools/ci.py --plan --base ${{ github.event.pull_request.base.sha }}
+
   # Pull requests from forks: GitHub's runner, never ours. Fork code must not run where Plane and
-  # the release keys live.
+  # the release keys live. And our own pull requests that need no Qt.
   quick:
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+    needs: plan
+    if: github.event.pull_request.head.repo.full_name != github.repository || needs.plan.outputs.qt == 'false'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -62,47 +73,13 @@ jobs:
       - name: Checks
         run: python3 tools/ci.py --base origin/${{ github.base_ref }} --no-qt --step fmt --step clippy --step test
 
-  # `runs-on` cannot say "this runner or that one": this job looks if ours is free, and sends the
-  # gate to GitHub's when another job runs on ours or waits for it.
-  pick:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      runner: ${{ steps.pick.outputs.runner }}
-    steps:
-      - id: pick
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          WANT: ${{ inputs.runner || 'auto' }}
-        run: |
-          ours='["self-hosted","Linux","X64","hyperbox-ci"]'
-          github='"ubuntu-24.04"'
-          # The jobs that are on our runner or wait for it. The release's Windows job uses it too.
-          busy() {
-            for status in in_progress queued; do
-              gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=50" --jq '.workflow_runs[].id'
-            done | sort -u | while read -r run; do
-              gh api "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[]
-                | select(.status != "completed" and (.labels | any(. == "hyperbox-ci" or . == "hyperbox-win")))
-                | "\(.status): \(.name) \(.html_url)"'
-            done
-          }
-          case "$WANT" in
-            ours) runner=$ours ;;
-            github) runner=$github ;;
-            *) jobs=$(busy); echo "${jobs:-our runner is free}"
-               if [ -n "$jobs" ]; then runner=$github; else runner=$ours; fi ;;
-          esac
-          echo "runner=$runner" | tee -a "$GITHUB_OUTPUT"
-
-  # Pull requests from our own branches, and main: the gate, on the runner that `pick` chose.
+  # Pull requests from our own branches that need Qt, and main: the gate on our runner.
   gate:
-    needs: pick
-    runs-on: ${{ fromJSON(needs.pick.outputs.runner) }}
+    needs: plan
+    if: >-
+      !cancelled() && (github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && needs.plan.outputs.qt == 'true'))
+    runs-on: [self-hosted, Linux, X64, hyperbox-ci]
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -138,14 +115,14 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [quick, pick, gate]
+    needs: [plan, quick, gate]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: All checks passed
-        # One of the two ran and passed. A skipped gate alone (its `pick` failed) is no pass.
+        # Exactly one of the two ran and passed. Two skipped jobs (the plan failed) are no pass.
         run: |
-          case "${{ needs.quick.result }} ${{ needs.pick.result }} ${{ needs.gate.result }}" in
-            "success skipped skipped" | "skipped success success") ;;
-            *) echo "a check did not pass: quick ${{ needs.quick.result }}, pick ${{ needs.pick.result }}, gate ${{ needs.gate.result }}"; exit 1 ;;
+          case "${{ needs.quick.result }} ${{ needs.gate.result }}" in
+            "success skipped" | "skipped success") ;;
+            *) echo "a check did not pass: plan ${{ needs.plan.result }}, quick ${{ needs.quick.result }}, gate ${{ needs.gate.result }}"; exit 1 ;;
           esac

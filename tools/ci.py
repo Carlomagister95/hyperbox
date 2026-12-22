@@ -16,7 +16,8 @@ every crate that depends on one. Then it runs, in this order, and stops at the f
 A change to the build setup (Cargo.toml, Cargo.lock, .cargo/, rust-toolchain.toml, ci.yml, the CI
 tools and image) checks everything, as `--full` does. A file outside the crates (docs, packaging) checks only fmt.
 A .qml file runs no Rust job: the QML tests read QML from the source folders.
-`--plan` prints the plan and runs nothing; `--step` runs only the named steps. `--no-qt` leaves
+`--plan` prints the plan and runs nothing (in a workflow it also sets the step output `qt`:
+the change needs Qt); `--step` runs only the named steps. `--no-qt` leaves
 out the crates that build Qt's C++ (cxx-qt), the crates that use them and the QML tests: GitHub's
 own runner, which checks pull requests from forks, has no Qt.
 """
@@ -92,7 +93,8 @@ def plan(files, full, no_qt=False):
     qml_only = {o for f, o in owned.items() if is_qml(f)}
     changed = set(dirs) if full else {o for f, o in owned.items() if not is_qml(f)}
     crates = closure(changed, users) - (qt if no_qt else set())
-    return {"full": full, "crates": sorted(crates), "qml": not no_qt and bool((closure(changed, users) | qml_only) & QML)}
+    qml = not no_qt and bool((closure(changed, users) | qml_only) & QML)
+    return {"full": full, "crates": sorted(crates), "qml": qml, "qt": qml or bool(crates & qt)}
 
 
 def run(step, cmd, env=None):
@@ -121,6 +123,10 @@ def main():
     print(f"ci: {len(files)} changed files; {'everything' if p['full'] else f'{len(p['crates'])} crates'}:"
           f" {' '.join(p['crates']) or '(none)'}; QML tests: {'yes' if p['qml'] else 'no'}", flush=True)
     if args.plan:
+        # The workflow picks the runner from it: only ours has Qt.
+        if output := os.environ.get("GITHUB_OUTPUT"):
+            with open(output, "a") as f:
+                f.write(f"qt={'true' if p['qt'] else 'false'}\n")
         return
     # The QML tests are the qml step's (hb.py: 8 at a time, each on its own bus), not cargo's.
     nextest = shutil.which("cargo-nextest")

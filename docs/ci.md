@@ -69,8 +69,14 @@ QML tests take these marks in their first lines:
 | Event | Runner | What |
 | --- | --- | --- |
 | pull request from a branch of this repo | ours (`hyperbox-ci`) | the gate on the pull request merged onto `main`; the QML tests that use what changed |
+| the same, when the change needs no Qt (docs, packaging) | GitHub's `ubuntu-24.04` | the same as for a fork |
 | pull request from a fork | GitHub's `ubuntu-24.04` | `ci.py --no-qt`: fmt, clippy and tests of the plain Rust crates |
 | each night (02:30 UTC), or by hand | ours | the whole gate (`--full`) on `main`: every QML test |
+
+The job `plan` picks the runner (`ci.py --plan`). There is one runner of ours, and a docs change
+waited up to 14 minutes in its line for 11 s of work. The gate itself stays on ours when it is
+busy too: on GitHub's runner, with 4 cores and an empty cache, clippy and the build of the tests
+took over 30 minutes (measured 2026-12-22), longer than the wait.
 
 `ci-ok` is the one required check: a pull request merges only when it passes. There is no merge
 queue (GitHub has one only for repositories of an organization; the owner chose plain CI,
