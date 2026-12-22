@@ -86,6 +86,15 @@ impl Env {
         &self.search_path
     }
 
+    /// Reads one variable from this environment (never from `std::env` directly).
+    pub(crate) fn var(&self, name: &str) -> Option<&std::ffi::OsStr> {
+        self.vars
+            .iter()
+            .rev()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_os_str())
+    }
+
     /// The backend's executable, or `None` when it is not installed.
     pub fn find(&self, backend: AiBackend) -> Option<PathBuf> {
         find_program(backend.program(), &self.search_path)
