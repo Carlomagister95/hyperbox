@@ -318,13 +318,17 @@ impl Client {
                 self.send(&format!("AUTH PLAIN {response}")).await?;
                 let refused = self.reply().await?;
                 // As for IMAP: a server can refuse PLAIN and take the same password with
-                // LOGIN. When LOGIN fails too, the refusal of PLAIN stands.
-                if refused.code == 535
+                // LOGIN. When LOGIN fails too, the reply that names the password (535) stands.
+                if (500..600).contains(&refused.code)
                     && !smtp_auth_off(&refused.text)
                     && self.auth_mechanism("LOGIN")
                 {
                     match self.login(user, &password).await {
-                        Ok(reply) if reply.code == 235 => reply,
+                        Ok(reply)
+                            if reply.code == 235 || (reply.code == 535 && refused.code != 535) =>
+                        {
+                            reply
+                        }
                         _ => refused,
                     }
                 } else {
