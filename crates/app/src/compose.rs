@@ -696,10 +696,16 @@ pub fn list_address(meta: &MessageMeta, own: &[&str]) -> Option<Address> {
 }
 
 pub fn reply_subject(subject: &str) -> String {
+    if outlook::ATTIVO {
+        return outlook::oggetto(subject, "R:");
+    }
     prefixed(subject, "Re:", &["re"])
 }
 
 pub fn forward_subject(subject: &str) -> String {
+    if outlook::ATTIVO {
+        return outlook::oggetto(subject, "I:");
+    }
     prefixed(subject, "Fwd:", &["fwd", "fw"])
 }
 

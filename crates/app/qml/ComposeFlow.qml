@@ -1083,15 +1083,15 @@ Item {
         return withForwardedFiles(Object.assign({}, state, { kind, recipients: automatic.concat(manual), subject: modeSubject(state, kind) }))
     }
     // The subject in mode `kind`: the mode's own while the person left it, else their subject
-    // with "Re:" or "Fwd:" in place of the prefix it has.
+    // with "R:" or "I:" (Outlook in Italian, outlook.rs) in place of the prefixes it has.
     function modeSubject(state, kind) {
         const subjects = state.subjects
         if (!subjects) return state.subject
         const from = state.kind === "forward" ? subjects.forward : subjects.reply
         const to = kind === "forward" ? subjects.forward : subjects.reply
         if (from === to || state.subject.trim() === from.trim()) return to
-        const bare = state.subject.trim().replace(/^(re|fwd?|aw|wg|sv|vs|tr|antw)\s*:\s*/i, "")
-        return ((kind === "forward" ? "Fwd: " : "Re: ") + bare).trim()
+        const bare = state.subject.trim().replace(/^((re?|fwd?|i|aw|wg|sv|vs|tr|antw|rif)\s*:\s*)+/i, "")
+        return ((kind === "forward" ? "I: " : "R: ") + bare).trim()
     }
     // The mode switch of a reply in the reader, the sheet or a window (Reply, Reply all, Reply to
     // list, Forward): the text stays; the recipients, the subject, a forward's files and the quote

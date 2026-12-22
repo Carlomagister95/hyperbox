@@ -9,6 +9,7 @@ Modifiche (dicembre 2026, Carlomagister95):
 - Risposte e inoltri usano l'intestazione di Microsoft Outlook in italiano (Da, Inviato, A, Cc,
   Oggetto, con la riga orizzontale) al posto di "On … wrote:" e "Forwarded message":
   `crates/app/src/compose/outlook.rs` e i punti che lo usano in `crates/app/src/compose.rs`.
+  L'oggetto prende un solo prefisso, "R:" o "I:", al posto di quelli che ha già ("Re: R: prova").
   Le prove del progetto originale vedono ancora il formato originale (`outlook::ATTIVO`).
 - Interfaccia in italiano, a scelta in Impostazioni › Generali › Lingua (Sistema, English,
   Italiano; vale dal riavvio). Le traduzioni sono in `crates/app/i18n/hyperbox_it.ts`;

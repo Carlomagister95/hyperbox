@@ -116,12 +116,42 @@ pub(crate) fn html(righe: &[(&'static str, String)], escape: impl Fn(&str) -> St
     )
 }
 
+/// I prefissi di risposta e inoltro dei programmi di posta più usati, anche in altre lingue.
+const PREFISSI: [&str; 12] = [
+    "re", "r", "fwd", "fw", "i", "aw", "wg", "sv", "vs", "tr", "antw", "rif",
+];
+
+/// L'oggetto come lo scrive Outlook in italiano: un solo `prefisso` (`R:` o `I:`) al posto di
+/// tutti quelli che l'oggetto ha già ("Re: R: prova" → "R: prova").
+pub(crate) fn oggetto(oggetto: &str, prefisso: &str) -> String {
+    let mut resto = oggetto.trim();
+    while let Some((testa, coda)) = resto.split_once(':') {
+        if !PREFISSI.iter().any(|p| testa.trim().eq_ignore_ascii_case(p)) {
+            break;
+        }
+        resto = coda.trim_start();
+    }
+    format!("{prefisso} {resto}").trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn esc(s: &str) -> String {
         s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    #[test]
+    fn l_oggetto_ha_un_solo_prefisso_italiano() {
+        assert_eq!(oggetto("prova", "R:"), "R: prova");
+        assert_eq!(oggetto("R: prova", "R:"), "R: prova");
+        assert_eq!(oggetto("Re: R: prova", "R:"), "R: prova");
+        assert_eq!(oggetto("RE : I: prova", "R:"), "R: prova");
+        assert_eq!(oggetto("R: prova", "I:"), "I: prova");
+        assert_eq!(oggetto("Pratica: 12", "R:"), "R: Pratica: 12");
+        assert_eq!(oggetto("Riunione: ore 9", "I:"), "I: Riunione: ore 9");
+        assert_eq!(oggetto("  ", "R:"), "R:");
     }
 
     #[test]
