@@ -184,6 +184,7 @@ pub(crate) fn default_search_path(
         for rel in [
             ".local/bin",
             ".claude/local",
+            ".opencode/bin",
             ".npm-global/bin",
             ".npm/bin",
             ".local/share/pnpm",
@@ -278,6 +279,7 @@ mod tests {
         assert_eq!(dirs[1], PathBuf::from("/bin"));
         assert!(dirs.contains(&PathBuf::from("/home/someone/.local/bin")));
         assert!(dirs.contains(&PathBuf::from("/home/someone/.claude/local")));
+        assert!(dirs.contains(&PathBuf::from("/home/someone/.opencode/bin")));
         assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
         assert!(!dirs.iter().any(|d| d == Path::new("relative")));
         assert_eq!(
