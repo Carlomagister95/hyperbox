@@ -36,6 +36,12 @@ T.Pane {
     // The narrow window's first page (S10): the panel fills the space beside the rail.
     property bool fill: false
     property bool contextEnabled: true
+
+    // An account's own mailbox in the interface language: the rows carry the English names.
+    function mailboxName(row) {
+        return ({ inbox: qsTr("Inbox"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"),
+                  archive: qsTr("Archive"), spam: qsTr("Spam"), trash: qsTr("Trash") })[row.key] ?? row.label
+    }
     // Islands: the panel is an island on the chrome, `islandGap` from the edges.
     readonly property bool island: Theme.islands
     readonly property int islandGap: island ? 6 : 0
@@ -142,7 +148,7 @@ T.Pane {
             delegate: Entry {
                 required property var modelData
                 icon.name: modelData.icon
-                text: modelData.label
+                text: root.mailboxName(modelData)
                 count: modelData.key === "inbox" && !group.accountData.health ? group.accountData.new ?? 0 : 0
                 current: root.isSelected(group.accountData.id, modelData.key, "")
                 onClicked: root.mailboxActivated(group.accountData.id, modelData.key, "")

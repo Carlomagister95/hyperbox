@@ -1032,7 +1032,7 @@
         <location filename="../../ui/qml/mail/ActionBar.qml" line="100" />
         <location filename="../../ui/qml/mail/ActionBar.qml" line="116" />
         <source>%1 selected</source>
-        <translation>%1 selezionati</translation>
+        <translation>%1 selezionate</translation>
     </message>
     <message>
         <location filename="../../ui/qml/mail/ActionBar.qml" line="123" />
@@ -3716,22 +3716,22 @@
     <message>
         <location filename="../qml/AppShell.qml" line="415" />
         <source>Moved %1 to Trash</source>
-        <translation>%1 spostato nel Cestino</translation>
+        <translation>Nel Cestino: %1</translation>
     </message>
     <message>
         <location filename="../qml/AppShell.qml" line="415" />
         <source>Moved %1 to Inbox</source>
-        <translation>%1 spostato in Posta in arrivo</translation>
+        <translation>In Posta in arrivo: %1</translation>
     </message>
     <message>
         <location filename="../qml/AppShell.qml" line="416" />
         <source>Moved %1 to %2</source>
-        <translation>%1 spostato in %2</translation>
+        <translation>In %2: %1</translation>
     </message>
     <message>
         <location filename="../qml/AppShell.qml" line="425" />
         <source>Archived %1</source>
-        <translation>%1 archiviato</translation>
+        <translation>In Archivio: %1</translation>
     </message>
     <message>
         <location filename="../qml/AppShell.qml" line="425" />
@@ -3801,7 +3801,7 @@
     <message>
         <location filename="../qml/AppShell.qml" line="826" />
         <source>Archive</source>
-        <translation>Archivia</translation>
+        <translation>Archivio</translation>
     </message>
     <message>
         <location filename="../qml/AppShell.qml" line="827" />
@@ -5386,7 +5386,7 @@
     <message>
         <location filename="../qml/BookingEditor.qml" line="90" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/BookingEditor.qml" line="103" />
@@ -6106,7 +6106,7 @@
     <message>
         <location filename="../qml/BookingHub.qml" line="26" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/BookingHub.qml" line="27" />
@@ -6655,7 +6655,7 @@
     <message>
         <location filename="../qml/BookingOff.qml" line="19" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/BookingOff.qml" line="20" />
@@ -6807,7 +6807,7 @@
     <message>
         <location filename="../qml/BookingPanel.qml" line="31" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/BookingPanel.qml" line="42" />
@@ -7442,7 +7442,7 @@
     <message>
         <location filename="../qml/BookingSubPage.qml" line="27" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/BookingSubPage.qml" line="38" />
@@ -7722,7 +7722,7 @@
     <message>
         <location filename="../qml/CalendarCommands.qml" line="77" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/CalendarCommands.qml" line="77" />
@@ -10350,7 +10350,7 @@
     <message>
         <location filename="../qml/GlobalCommands.qml" line="83" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
 </context>
 <context>
@@ -12442,7 +12442,7 @@
     <message>
         <location filename="../../ui/qml/mail/ListPane.qml" line="184" />
         <source>Earlier</source>
-        <translation>Prima</translation>
+        <translation>Meno recenti</translation>
     </message>
     <message>
         <location filename="../../ui/qml/mail/ListPane.qml" line="304" />
@@ -12707,7 +12707,7 @@
     <message>
         <location filename="../qml/MailCommands.qml" line="33" />
         <source>%1 selected</source>
-        <translation>%1 selezionati</translation>
+        <translation>%1 selezionate</translation>
     </message>
     <message>
         <location filename="../qml/MailCommands.qml" line="37" />
@@ -13001,7 +13001,7 @@
         <location filename="../qml/Main.qml" line="444" />
         <location filename="../qml/Main.qml" line="632" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/Main.qml" line="529" />
@@ -13994,8 +13994,8 @@
         <location filename="../qml/ReaderActions.qml" line="64" />
         <source>%n selected</source>
         <translation>
-            <numerusform>%n selezionato</numerusform>
-            <numerusform>%n selezionati</numerusform>
+            <numerusform>%n selezionata</numerusform>
+            <numerusform>%n selezionate</numerusform>
         </translation>
     </message>
     <message>
@@ -14577,7 +14577,7 @@
     <message>
         <location filename="../qml/SearchAssistant.qml" line="165" />
         <source>Archive</source>
-        <translation>Archivia</translation>
+        <translation>Archivio</translation>
     </message>
     <message>
         <location filename="../qml/SearchAssistant.qml" line="165" />
@@ -14783,7 +14783,7 @@
         <location filename="../../ui/qml/mail/SelectionBar.qml" line="62" />
         <location filename="../../ui/qml/mail/SelectionBar.qml" line="78" />
         <source>%1 selected</source>
-        <translation>%1 selezionati</translation>
+        <translation>%1 selezionate</translation>
     </message>
     <message>
         <location filename="../../ui/qml/mail/SelectionBar.qml" line="121" />
@@ -15720,7 +15720,7 @@
     <message>
         <location filename="../qml/SettingsPages.qml" line="1006" />
         <source>Compose</source>
-        <translation>Scrivi</translation>
+        <translation>Scrittura</translation>
     </message>
     <message>
         <location filename="../qml/SettingsPages.qml" line="1009" />
@@ -16065,7 +16065,7 @@
         <location filename="../qml/SettingsPages.qml" line="1543" />
         <location filename="../qml/SettingsPages.qml" line="1552" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/SettingsPages.qml" line="1547" />
@@ -16403,7 +16403,7 @@
         <location filename="../qml/SettingsSections.qml" line="10" />
         <location filename="../qml/SettingsSections.qml" line="16" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/SettingsSections.qml" line="8" />
@@ -16484,7 +16484,7 @@
         <location filename="../qml/SettingsView.qml" line="113" />
         <location filename="../qml/SettingsView.qml" line="114" />
         <source>Booking</source>
-        <translation>Prenotazione</translation>
+        <translation>Prenotazioni</translation>
     </message>
     <message>
         <location filename="../qml/SettingsView.qml" line="113" />
@@ -16810,7 +16810,7 @@
         <source>Scheduled</source>
         <translation>Programmata</translation>
     </message>
-</context>
+<message><source>Inbox</source><translation>Posta in arrivo</translation></message><message><source>Archive</source><translation>Archivio</translation></message><message><source>Spam</source><translation>Spam</translation></message><message><source>Trash</source><translation>Cestino</translation></message></context>
 <context>
     <name>SidebarGroup</name>
     <message numerus="yes">

@@ -822,9 +822,12 @@ AppFrame {
 
     // The words of the mailbox on screen: its title, and its empty state (reading.md "Mailboxes").
     readonly property string mailboxTitle: folder !== "" ? folder.split("/").pop()
-        : mailbox === "inbox" ? (scope < 0 && !singleAccount ? qsTr("Unified Inbox") : qsTr("Inbox"))
-        : ({ outbox: qsTr("Outbox"), scheduled: qsTr("Scheduled"), starred: qsTr("Starred"), sent: qsTr("Sent"), drafts: qsTr("Drafts"), archive: qsTr("Archive"),
-             spam: qsTr("Spam"), trash: qsTr("Trash") })[mailbox] ?? ""
+        : mailbox === "inbox" && scope < 0 && !singleAccount ? qsTr("Unified Inbox")
+        : mailboxName(mailbox)
+    function mailboxName(key) {
+        return ({ inbox: qsTr("Inbox"), outbox: qsTr("Outbox"), scheduled: qsTr("Scheduled"), starred: qsTr("Starred"), sent: qsTr("Sent"),
+                  drafts: qsTr("Drafts"), archive: qsTr("Archive"), spam: qsTr("Spam"), trash: qsTr("Trash") })[key] ?? ""
+    }
     // "Inbox · Work · Hyperbox", "Starred · Hyperbox" (sidebar.md "See where I am").
     readonly property string windowTitle: [inbox.searching ? qsTr("Search") : mailboxTitle]
         .concat(scopeAccount && !singleAccount ? [scopeAccount.name] : []).concat(["Hyperbox"]).join(" · ")

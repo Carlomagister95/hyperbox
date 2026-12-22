@@ -64,7 +64,7 @@ Item {
             const folders = [{id: "folder:-1:inbox:", label: qsTr("Unified Inbox"), icon: "inbox", run: () => shell.go(-1, "inbox", "")}]
             for (const a of shell.nav.accounts) {
                 for (const row of a.rows) {
-                    folders.push({id: "folder:" + a.id + ":" + row.key + ":" + row.folder, label: row.folder || row.label, hint: a.name,
+                    folders.push({id: "folder:" + a.id + ":" + row.key + ":" + row.folder, label: row.folder || shell.mailboxName(row.key) || row.label, hint: a.name,
                                   account: a.tone, icon: row.icon, run: () => shell.go(a.id, row.key, row.folder)})
                 }
             }
