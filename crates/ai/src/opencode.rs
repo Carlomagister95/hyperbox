@@ -17,6 +17,7 @@ use crate::task::Task;
 use crate::{BoxFuture, Driver};
 
 const CONFIG_CONTENT_VAR: &str = "OPENCODE_CONFIG_CONTENT";
+const ISOLATED_AGENT: &str = "hyperbox";
 
 pub(crate) struct OpenCode {
     pub env: Env,
@@ -120,8 +121,8 @@ fn acp_args() -> Vec<OsString> {
 }
 
 /// Runs `opencode models --pure` and retries once after a brief backoff on transient non-auth
-/// failures (such as SQLite `database is locked` when a previous `opencode acp` run is still
-/// shutting down).
+/// exit failures (such as SQLite `database is locked` when a previous `opencode acp` run is still
+/// shutting down). Does not retry on timeouts so a hung `models` probe does not stall Settings.
 async fn run_models_cli(
     program: &Path,
     cwd: &Path,
@@ -129,32 +130,41 @@ async fn run_models_cli(
 ) -> Option<(Option<i32>, String)> {
     const MODELS_TIMEOUT: Duration = Duration::from_secs(8);
     const RETRY_BACKOFF: Duration = Duration::from_millis(250);
+    run_models_cli_with(program, cwd, vars, MODELS_TIMEOUT, RETRY_BACKOFF).await
+}
 
+async fn run_models_cli_with(
+    program: &Path,
+    cwd: &Path,
+    vars: &[(OsString, OsString)],
+    timeout: Duration,
+    retry_backoff: Duration,
+) -> Option<(Option<i32>, String)> {
     let first = run_short(
         AiBackend::OpenCode,
         program,
         &["models", "--pure"],
         cwd,
         vars,
-        MODELS_TIMEOUT,
+        timeout,
     )
     .await;
     let should_retry = match &first {
         Some((Some(0), _)) => false,
         Some((Some(_), out)) => !matches!(classify_text(out), Some(AiError::NotSignedIn)),
-        _ => true,
+        _ => false,
     };
     if !should_retry {
         return first;
     }
-    tokio::time::sleep(RETRY_BACKOFF).await;
+    tokio::time::sleep(retry_backoff).await;
     run_short(
         AiBackend::OpenCode,
         program,
         &["models", "--pure"],
         cwd,
         vars,
-        MODELS_TIMEOUT,
+        timeout,
     )
     .await
 }
@@ -214,6 +224,19 @@ pub(crate) fn build_config_content<'a>(
     root.insert("mcp".into(), Value::Object(mcp_map));
     if workspace.is_none() {
         root.insert("permission".into(), Value::String("ask".into()));
+        // Select a Hyperbox-owned agent with `"permission": "ask"` so per-agent allow rules in
+        // the person's `opencode.json` or `~/.config/opencode/agent(s)/*.md` cannot bypass
+        // `session/request_permission`.
+        root.insert("default_agent".into(), Value::String(ISOLATED_AGENT.into()));
+        root.insert(
+            "agent".into(),
+            json!({
+                ISOLATED_AGENT: {
+                    "mode": "primary",
+                    "permission": "ask",
+                }
+            }),
+        );
     }
     Value::Object(root).to_string()
 }
@@ -466,6 +489,11 @@ mod tests {
             serde_json::from_str(&build_config_content(get_var, None)).expect("valid json");
         assert_eq!(no_ws["plugin"], json!([]));
         assert_eq!(no_ws["permission"], json!("ask"));
+        assert_eq!(no_ws["default_agent"], json!(ISOLATED_AGENT));
+        assert_eq!(
+            no_ws["agent"][ISOLATED_AGENT],
+            json!({ "mode": "primary", "permission": "ask" })
+        );
         assert_eq!(no_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
         assert_eq!(no_ws["mcp"]["notes"], json!({ "enabled": false }));
         assert!(no_ws["mcp"].get("project_db").is_none());
@@ -474,8 +502,42 @@ mod tests {
             serde_json::from_str(&build_config_content(get_var, Some(&ws))).expect("valid json");
         assert_eq!(with_ws["plugin"], json!([]));
         assert!(with_ws.get("permission").is_none());
+        assert!(with_ws.get("default_agent").is_none());
+        assert!(with_ws.get("agent").is_none());
         assert_eq!(with_ws["mcp"]["personal_mail"], json!({ "enabled": false }));
         assert_eq!(with_ws["mcp"]["project_db"], json!({ "enabled": false }));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn run_models_cli_does_not_retry_on_timeout() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let count_file = dir.path().join("calls");
+        let script = dir.path().join("opencode");
+        std::fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\nprintf x >> '{}'\nsleep 5\n",
+                count_file.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let vars = vec![(OsString::from("PATH"), OsString::from("/usr/bin:/bin"))];
+        let res = run_models_cli_with(
+            &script,
+            dir.path(),
+            &vars,
+            Duration::from_millis(300),
+            Duration::from_millis(10),
+        )
+        .await;
+        assert!(res.is_none());
+        let calls = std::fs::read_to_string(&count_file).unwrap_or_default();
+        assert_eq!(calls.len(), 1, "timeout must not trigger a retry");
     }
 
     #[test]

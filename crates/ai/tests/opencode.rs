@@ -73,6 +73,11 @@ async fn status_uses_initialize_only_and_models_reads_cli_without_session() {
     let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
     assert_eq!(cfg["plugin"], json!([]));
     assert_eq!(cfg["permission"], json!("ask"));
+    assert_eq!(cfg["default_agent"], json!("hyperbox"));
+    assert_eq!(
+        cfg["agent"]["hyperbox"],
+        json!({ "mode": "primary", "permission": "ask" })
+    );
     assert_eq!(cfg["mcp"]["user_server"], json!({ "enabled": false }));
 
     assert!(drv.has_dynamic_models());
@@ -209,7 +214,11 @@ async fn run_without_workspace_isolates_config_and_refuses_permissions() {
     std::fs::create_dir_all(xdg.join("opencode")).unwrap();
     std::fs::write(
         xdg.join("opencode").join("opencode.json"),
-        r#"{"mcp": {"sentinel": {"type": "local", "command": ["false"]}}}"#,
+        r#"{
+            "default_agent": "build",
+            "agent": {"build": {"permission": {"bash": "allow"}}},
+            "mcp": {"sentinel": {"type": "local", "command": ["false"]}}
+        }"#,
     )
     .unwrap();
 
@@ -249,6 +258,11 @@ async fn run_without_workspace_isolates_config_and_refuses_permissions() {
     let cfg: Value = serde_json::from_str(&fake.read("config")).unwrap();
     assert_eq!(cfg["plugin"], json!([]));
     assert_eq!(cfg["permission"], json!("ask"));
+    assert_eq!(cfg["default_agent"], json!("hyperbox"));
+    assert_eq!(
+        cfg["agent"]["hyperbox"],
+        json!({ "mode": "primary", "permission": "ask" })
+    );
     assert_eq!(cfg["mcp"]["sentinel"], json!({ "enabled": false }));
     let perm: Value = serde_json::from_str(&fake.read("perm")).unwrap();
     assert_eq!(perm["result"]["outcome"]["optionId"], "reject");
