@@ -621,6 +621,10 @@ jobs:
           printf '%s' "$WINDOWS_CERTIFICATE_PASSWORD" > "$RUNNER_TEMP/windows.pfx.password"
           echo "WINDOWS_SIGN_PFX=$RUNNER_TEMP/windows.pfx" >> "$GITHUB_ENV"
           echo "WINDOWS_SIGN_PASSWORD_FILE=$RUNNER_TEMP/windows.pfx.password" >> "$GITHUB_ENV"
+      # Copia modificata (CASA.md): la cache di cargo-xwin conserva i collegamenti clang-cl e
+      # lld-link di un altro runner, e cargo-xwin si ferma con "File exists": li rifà lui.
+      - name: cargo-xwin links
+        run: find ~/.cache/cargo-xwin -maxdepth 1 -type l -print -delete 2>/dev/null || true
       - name: Build
         env:
           HYPERBOX_VERSION: ${{ needs.prepare.outputs.version }}
