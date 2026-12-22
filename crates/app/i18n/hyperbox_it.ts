@@ -13289,7 +13289,7 @@
         <source>Downloading the message…</source>
         <translation>Scaricamento del messaggio…</translation>
     </message>
-</context>
+<message><source>You</source><translation>Tu</translation></message><message><source>you</source><translation>te</translation></message><message><source>to %1</source><translation>a %1</translation></message></context>
 <context>
     <name>MessageDetails</name>
     <message>
@@ -18859,7 +18859,7 @@
         <source>Draft</source>
         <translation>Bozza</translation>
     </message>
-</context>
+<message><source>You</source><translation>Tu</translation></message></context>
 <context>
     <name>ThreadRowSkeleton</name>
     <message>

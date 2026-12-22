@@ -64,11 +64,33 @@ const SCHEMES: &[&str] = &["http", "https", "mailto", "tel", "cid"];
 /// The content of `original`'s body (HTML), to go inside the quote. `None` when the original
 /// cannot be read without doubt; the caller then quotes its text.
 pub(super) fn body_content(original: &str) -> Option<String> {
+    // Versione modificata: i paragrafi di Outlook tengono i margini del foglio di stile tolto.
+    let stile = |selettore| {
+        super::outlook::ATTIVO
+            .then(|| super::outlook::stile_paragrafi(original, selettore))
+            .flatten()
+    };
+    let (di_p, di_mso) = (stile("p"), stile("p.MsoNormal"));
     let out = rewrite_str(
         original,
         RewriteStrSettings {
             element_content_handlers: vec![element!("*", |el| {
                 inert_element(el);
+                if !el.removed() && el.tag_name() == "p" {
+                    let mso = el.get_attribute("class").is_some_and(|c| {
+                        c.split_whitespace().any(|c| c.eq_ignore_ascii_case("MsoNormal"))
+                    });
+                    let regole = [di_p.clone(), di_mso.clone().filter(|_| mso)];
+                    if regole.iter().any(Option::is_some) {
+                        // Lo stile del paragrafo viene per ultimo e vince, come nell'originale.
+                        let stili: Vec<String> = regole
+                            .into_iter()
+                            .chain([el.get_attribute("style")])
+                            .flatten()
+                            .collect();
+                        let _ = el.set_attribute("style", &stili.join(";"));
+                    }
+                }
                 if !el.removed()
                     && let Some(css) = el.get_attribute("style")
                 {

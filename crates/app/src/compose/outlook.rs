@@ -109,11 +109,88 @@ pub(crate) fn html(righe: &[(&'static str, String)], escape: impl Fn(&str) -> St
         .map(|(etichetta, valore)| format!("<b>{etichetta}:</b> {}", escape(valore)))
         .collect();
     format!(
-        "<hr style=\"display:inline-block;width:98%\" tabindex=\"-1\">\
-         <div id=\"divRplyFwdMsg\" dir=\"ltr\"><font face=\"Calibri, sans-serif\" \
+        "<div id=\"divRplyFwdMsg\" dir=\"ltr\" style=\"border:none;\
+         border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0 0 0\"><font face=\"Calibri, sans-serif\" \
          style=\"font-size:11pt\" color=\"#000000\">{}</font><div>&nbsp;</div></div>",
         corpo.join("<br>")
     )
+}
+
+/// Le proprietà che la regola di un paragrafo può portare nella citazione.
+const PROPRIETA: [&str; 7] = [
+    "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "font-size", "font-family",
+];
+
+/// Margini e carattere che i fogli di stile di `html` danno a `selettore` (`p.MsoNormal` di
+/// Outlook, `p` di Outlook sul web), da scrivere nell'attributo `style`: la citazione perde i
+/// fogli di stile, e senza questa regola ogni paragrafo prende il margine predefinito.
+pub(crate) fn stile_paragrafi(html: &str, selettore: &str) -> Option<String> {
+    // Solo ASCII minuscolo: le posizioni restano quelle di `html`.
+    let minuscolo = html.to_ascii_lowercase();
+    let mut trovate: Vec<String> = Vec::new();
+    let mut da = 0;
+    while let Some(inizio) = minuscolo[da..].find("<style").map(|i| da + i) {
+        let Some(aperto) = minuscolo[inizio..].find('>').map(|i| inizio + i + 1) else {
+            break;
+        };
+        let fine = minuscolo[aperto..]
+            .find("</style")
+            .map_or(html.len(), |i| aperto + i);
+        for (selettori, corpo) in regole(&senza_commenti(&html[aperto..fine])) {
+            if selettori.split(',').any(|s| s.trim().eq_ignore_ascii_case(selettore)) {
+                trovate.extend(corpo.split(';').filter_map(dichiarazione));
+            }
+        }
+        da = fine;
+    }
+    (!trovate.is_empty()).then(|| trovate.join(";"))
+}
+
+/// `css` senza commenti e senza i segni `<!--` e `-->` che Outlook mette attorno alle regole.
+fn senza_commenti(css: &str) -> String {
+    let css = css.replace("<!--", " ").replace("-->", " ");
+    let mut out = String::new();
+    let mut resto = css.as_str();
+    while let Some((prima, dopo)) = resto.split_once("/*") {
+        out.push_str(prima);
+        resto = dopo.split_once("*/").map_or("", |(_, coda)| coda);
+    }
+    out + resto
+}
+
+/// Le regole semplici di `css`, (selettori, corpo); quelle con la @ e il loro contenuto no.
+fn regole(css: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let (mut selettori, mut corpo, mut livello) = (String::new(), String::new(), 0_usize);
+    for c in css.chars() {
+        match c {
+            '{' => livello += 1,
+            '}' => {
+                livello = livello.saturating_sub(1);
+                if livello == 0 {
+                    let regola = (std::mem::take(&mut selettori), std::mem::take(&mut corpo));
+                    if !regola.0.trim_start().starts_with('@') {
+                        out.push(regola);
+                    }
+                }
+            }
+            ';' if livello == 0 => selettori.clear(),
+            _ if livello == 0 => selettori.push(c),
+            _ => corpo.push(c),
+        }
+    }
+    out
+}
+
+/// Una dichiarazione che può andare nella citazione, o niente.
+fn dichiarazione(css: &str) -> Option<String> {
+    let (nome, valore) = css.split_once(':')?;
+    let (nome, valore) = (nome.trim().to_ascii_lowercase(), valore.trim());
+    let innocuo = valore.chars().all(|c| {
+        c.is_alphanumeric() || matches!(c, ' ' | '.' | ',' | '-' | '%' | '"' | '\'')
+    });
+    (PROPRIETA.contains(&nome.as_str()) && innocuo && !valore.is_empty())
+        .then(|| format!("{nome}:{}", valore.replace('"', "'")))
 }
 
 /// I prefissi di risposta e inoltro dei programmi di posta più usati, anche in altre lingue.
@@ -140,6 +217,26 @@ mod tests {
 
     fn esc(s: &str) -> String {
         s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    }
+
+    #[test]
+    fn i_paragrafi_citati_tengono_margini_e_carattere() {
+        let word = "<html><head><style><!--\r\n/* Font Definitions */\r\n@font-face\r\n\t{font-family:Calibri;}\r\n\
+            /* Style Definitions */\r\np.MsoNormal, li.MsoNormal, div.MsoNormal\r\n\t{margin:0cm;\r\n\t\
+            font-size:11.0pt;\r\n\tfont-family:\"Calibri\",sans-serif;\r\n\tposition:fixed;}\r\n--></style></head>";
+        assert_eq!(
+            stile_paragrafi(word, "p.MsoNormal").as_deref(),
+            Some("margin:0cm;font-size:11.0pt;font-family:'Calibri',sans-serif")
+        );
+        assert_eq!(stile_paragrafi(word, "p"), None);
+        let web = "<STYLE type=\"text/css\"> P {margin-top:0;margin-bottom:0;} </STYLE>";
+        assert_eq!(stile_paragrafi(web, "p").as_deref(), Some("margin-top:0;margin-bottom:0"));
+        let schermo = "<style>@media print { p { margin:0 } } a{margin:1px}</style>";
+        assert_eq!(stile_paragrafi(schermo, "p"), None);
+        assert_eq!(stile_paragrafi("<style>p{margin:expression(1)}</style>", "p"), None);
+        assert_eq!(stile_paragrafi("<style", "p"), None);
+        assert_eq!(stile_paragrafi("<style>p{margin:0", "p"), None);
+        assert_eq!(stile_paragrafi("perché è così", "p"), None);
     }
 
     #[test]
@@ -189,7 +286,7 @@ mod tests {
     fn l_html_ha_la_riga_e_le_etichette_in_grassetto() {
         let r = righe("Lina <lina@example.com>", "ieri", &[], &[], "a < b");
         let h = html(&r, esc);
-        assert!(h.starts_with("<hr "), "{h}");
+        assert!(h.contains("border-top:solid #E1E1E1 1.0pt"), "{h}");
         assert!(
             h.contains("<b>Da:</b> Lina &lt;lina@example.com&gt;<br><b>Inviato:</b> ieri"),
             "{h}"

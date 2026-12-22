@@ -26,6 +26,8 @@ ThreadRowLayout {
 
     property url photoSource
     property string from
+    // The app sends "You" in English.
+    readonly property string fromLabel: from === "You" ? qsTr("You") : from
     // The text styles of the row (Theme.text); the font picker's preview gives its own family.
     property QtObject textStyles: Theme.text
     property string subject
@@ -99,7 +101,7 @@ ThreadRowLayout {
     hoverEnabled: true
     focusPolicy: Qt.NoFocus // the list holds focus; rows are options of its listbox
     Accessible.role: Accessible.ListItem
-    Accessible.name: (unread ? qsTr("Unread. ") : "") + row.from + ", " + row.subject
+    Accessible.name: (unread ? qsTr("Unread. ") : "") + row.fromLabel + ", " + row.subject
         + (status === "failed" || status === "notSent" ? qsTr(". Not sent") : status === "sending" ? qsTr(". Sending")
             : status === "countdown" ? qsTr(". Sending soon") : status === "queued" ? qsTr(". Queued") : status === "draft" ? qsTr(". Draft")
             : status === "waiting" ? qsTr(". Waiting for sign-in") : status === "noReply" ? qsTr(". No reply yet") : "")
@@ -200,7 +202,7 @@ ThreadRowLayout {
             color: row.nameColor
             opacity: row.textOpacity
             elide: Text.ElideRight
-            text: row.from
+            text: row.fromLabel
         },
         Label {
             visible: row.count > 1
@@ -369,7 +371,7 @@ ThreadRowLayout {
         id: avatar
         Avatar {
             photoSource: row.photoSource
-            name: row.from
+            name: row.fromLabel
             size: row.avatarSize
         }
     }

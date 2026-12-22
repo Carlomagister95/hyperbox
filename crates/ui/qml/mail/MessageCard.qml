@@ -15,6 +15,10 @@ T.Control {
     property string from
     // The recipient line under the sender, such as "to you, Omar".
     property string email: qsTr("to you")
+    // The same two in the interface language: the app sends "You" and "to you, Omar" in English.
+    readonly property string fromLabel: from === "You" ? qsTr("You") : from
+    readonly property string emailLabel: !email.startsWith("to ") ? email
+        : qsTr("to %1").arg(email.slice(3).split(", ").map(name => name === "you" ? qsTr("you") : name).join(", "))
     property string time
     property string exactTime
     // ---- Send status: your own message on its way (SendStatus in the time slot) ----
@@ -702,7 +706,7 @@ T.Control {
             spacing: 10
             Avatar {
                 photoSource: root.photoSource
-                name: root.from
+                name: root.fromLabel
                 size: 32
             }
             ColumnLayout {
@@ -725,7 +729,7 @@ T.Control {
                         weight: 600
                         restColor: Theme.fg
                         hoverColor: Theme.fg
-                        text: root.from
+                        text: root.fromLabel
                         Accessible.description: qsTr("Show sender")
                         onClicked: root.senderClicked(this)
                     }
@@ -749,7 +753,7 @@ T.Control {
                         style: Theme.text.caption
                         color: Theme.fgMuted
                         elide: Text.ElideRight
-                        text: root.snippet || root.email
+                        text: root.snippet || root.emailLabel
                         opacity: Motion.outgoing(root.headerOpenness, root.handOver)
                         visible: opacity > 0
                         Accessible.ignored: true
@@ -770,7 +774,7 @@ T.Control {
                             restColor: Theme.fgSubtle
                             hoverColor: Theme.fgMuted
                             enabled: !root.readOnly
-                            text: root.email
+                            text: root.emailLabel
                             trailingIcon: root.readOnly ? "" : "chevron-down"
                             trailingIconFlipped: root.details !== null
                             Accessible.checkable: true
@@ -895,11 +899,11 @@ T.Control {
                 icon.name: "chevron-right"
                 contentItem.rotation: 90 * root.headerOpenness
                 ownFocusRing: !root.collapsed
-                text: root.collapsed ? qsTr("Expand message from %1").arg(root.from)
-                                     : qsTr("Collapse message from %1").arg(root.from)
+                text: root.collapsed ? qsTr("Expand message from %1").arg(root.fromLabel)
+                                     : qsTr("Collapse message from %1").arg(root.fromLabel)
                 Accessible.checkable: true
                 Accessible.checked: !root.collapsed
-                Accessible.description: root.collapsed ? [root.snippet || root.email, root.exactTime || root.time].filter(Boolean).join(", ") : (root.exactTime || root.time)
+                Accessible.description: root.collapsed ? [root.snippet || root.emailLabel, root.exactTime || root.time].filter(Boolean).join(", ") : (root.exactTime || root.time)
                 onClicked: root.collapsed ? root.expandClicked() : root.collapseClicked()
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
