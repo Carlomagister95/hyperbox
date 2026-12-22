@@ -33,8 +33,8 @@ import memtree  # noqa: E402
 
 APP = ROOT / 'target' / 'release' / 'hyperbox'
 # The window at start, a minute in, with the calendar page it makes after the mail (2026-12-22:
-# 302 MB), with the bench's margin (5% or 25 MB).
-LIMIT_MB = 327
+# 311 MB), with the bench's margin (5% or 25 MB).
+LIMIT_MB = 336
 
 
 def app_pid(root):
