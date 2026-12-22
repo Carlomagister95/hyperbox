@@ -1,0 +1,49 @@
+# Copia modificata (CASA.md): controllo veloce che i rami di lavoro compilano, prima di unirli a
+# main. Usa la stessa immagine della release (Qt, Ubuntu 22.04) e fa solo `cargo check`.
+name: casa-check
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      CARGO_BUILD_RUSTC_WRAPPER: sccache
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          qt=$(sed -n 's/^ARG QT_VERSION=//p' packaging/appimage/Dockerfile)
+          hash=$(sha256sum packaging/appimage/Dockerfile | cut -c1-12)
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hyperbox-build:$qt-x86_64-$hash"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker pull -q "$image"
+          docker tag "$image" hyperbox-appimage
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: x86_64
+          cache-targets: false
+      - uses: mozilla-actions/sccache-action@v0.0.11
+        with:
+          version: "v0.21.0"
+      - name: cargo check
+        run: |
+          mkdir -p ~/.cargo/registry ~/.cargo/git
+          docker run --rm -v "$PWD:/src" -w /src \
+            -v "$HOME/.cargo/registry:/root/.cargo/registry" -v "$HOME/.cargo/git:/root/.cargo/git" \
+            -v "$SCCACHE_PATH:/usr/local/bin/sccache:ro" \
+            -e SCCACHE_GHA_ENABLED -e ACTIONS_RESULTS_URL -e ACTIONS_RUNTIME_TOKEN -e ACTIONS_CACHE_URL \
+            -e ACTIONS_CACHE_SERVICE_V2 -e CARGO_BUILD_RUSTC_WRAPPER -e RUSTC_WRAPPER \
+            hyperbox-appimage bash -c "cargo check --locked -p hyperbox --bin hyperbox"
