@@ -31,9 +31,6 @@ const VAULT_VERSION: u32 = 1;
 /// The Security framework's "item not found".
 const ERR_SEC_ITEM_NOT_FOUND: i32 = -25300;
 
-/// Serializes real OS Keychain calls across instances in one process.
-static OS_LOCK: Mutex<()> = Mutex::new(());
-
 pub struct Keychain {
     vault: VaultKeychain<OsKeychain>,
 }
@@ -96,7 +93,6 @@ struct OsKeychain;
 
 impl KeychainStore for OsKeychain {
     fn get(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
-        let _guard = OS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match get_generic_password(SERVICE, account) {
             Ok(bytes) => Ok(Some(Zeroizing::new(bytes))),
             Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(None),
@@ -105,13 +101,11 @@ impl KeychainStore for OsKeychain {
     }
 
     fn set(&self, account: &str, bytes: &[u8]) -> Result<()> {
-        let _guard = OS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         set_generic_password(SERVICE, account, bytes)
             .map_err(|e| keychain_error("save the secret", e))
     }
 
     fn delete(&self, account: &str) -> Result<()> {
-        let _guard = OS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         match delete_generic_password(SERVICE, account) {
             Ok(()) => Ok(()),
             Err(e) if e.code() == ERR_SEC_ITEM_NOT_FOUND => Ok(()),
@@ -201,20 +195,28 @@ impl<S: KeychainStore> VaultState<S> {
         }
     }
 
-    fn store_secret(&mut self, key: String, secret: Zeroizing<String>) -> Result<()> {
-        let mut next = self.ensure_loaded()?.entries.clone();
-        next.insert(key.clone(), (*secret).clone());
-        let encoded = encode_vault(&next)?;
-        let write = self.store.set(VAULT_ACCOUNT, &encoded);
-        for value in next.values_mut() {
-            value.zeroize();
-        }
-        write?;
-        self.cache
+    /// Writes one entry to the consolidated item and updates the in-memory cache only on success.
+    fn put(&mut self, key: &str, secret: &str) -> Result<()> {
+        let mut next = Vault {
+            entries: self.ensure_loaded()?.entries.clone(),
+        };
+        next.entries.insert(key.to_owned(), secret.to_owned());
+        let encoded = encode_vault(&next.entries)?;
+        self.store.set(VAULT_ACCOUNT, &encoded)?;
+        if let Some(mut old) = self
+            .cache
             .as_mut()
             .expect("vault cache populated")
             .entries
-            .insert(key.clone(), (*secret).clone());
+            .insert(key.to_owned(), secret.to_owned())
+        {
+            old.zeroize();
+        }
+        Ok(())
+    }
+
+    fn store_secret(&mut self, key: String, secret: Zeroizing<String>) -> Result<()> {
+        self.put(&key, &secret)?;
         // Remove any stale legacy per-secret item now that the consolidated item holds the new
         // secret. Failure here is non-fatal because reads always prefer the consolidated item.
         if !self.absent_legacy.contains(&key) {
@@ -246,24 +248,7 @@ impl<S: KeychainStore> VaultState<S> {
         })?);
         // Save into the consolidated item BEFORE deleting the legacy item so an interrupted write
         // never loses the secret.
-        let mut next = self
-            .cache
-            .as_ref()
-            .expect("vault cache populated")
-            .entries
-            .clone();
-        next.insert(key.clone(), (*secret).clone());
-        let encoded = encode_vault(&next)?;
-        let write = self.store.set(VAULT_ACCOUNT, &encoded);
-        for value in next.values_mut() {
-            value.zeroize();
-        }
-        write?;
-        self.cache
-            .as_mut()
-            .expect("vault cache populated")
-            .entries
-            .insert(key.clone(), (*secret).clone());
+        self.put(&key, &secret)?;
         match self.store.delete(&key) {
             Ok(()) => {
                 self.absent_legacy.insert(key);
