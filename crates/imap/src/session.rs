@@ -379,19 +379,37 @@ impl Session {
                 let (mechanism, response) = sasl.initial_response(user, server, &token);
                 self.authenticate(mechanism, &response, sasl.abort()).await
             }
-            Secret::Password(password) if self.has("AUTH=PLAIN") => {
-                self.authenticate("PLAIN", &plain(user, &password), "")
+            Secret::Password(password) if self.has("AUTH=PLAIN") && !self.limits.login_only() => {
+                let refused = match self
+                    .authenticate("PLAIN", &plain(user, &password), "")
                     .await
+                {
+                    Err(Error::Auth(refused)) if !self.has("LOGINDISABLED") => refused,
+                    result => return result,
+                };
+                // A server can offer PLAIN, refuse a correct password there and take it with
+                // LOGIN. When LOGIN fails too (or the server hung up), the refusal stands.
+                match self.login(user, &password).await {
+                    Ok(()) => {
+                        log::info!("IMAP: the server refused PLAIN and took LOGIN");
+                        self.limits.set_login_only();
+                        Ok(())
+                    }
+                    Err(Error::Auth(login)) => Err(Error::Auth(format!("{refused}; {login}"))),
+                    Err(_) => Err(Error::Auth(refused)),
+                }
             }
             Secret::Password(_) if self.has("LOGINDISABLED") => Err(Error::Rejected(
                 "the server allows no password sign-in on this connection".into(),
             )),
-            Secret::Password(password) => {
-                let mut login = Command::new("LOGIN").string(user).string(&password);
-                login.sign_in = true;
-                self.run(login, |_| false).await.map(drop)
-            }
+            Secret::Password(password) => self.login(user, &password).await,
         }
+    }
+
+    async fn login(&mut self, user: &str, password: &str) -> Result<()> {
+        let mut login = Command::new("LOGIN").string(user).string(password);
+        login.sign_in = true;
+        self.run(login, |_| false).await.map(drop)
     }
 
     /// SASL with one initial response. A server that answers a failure with a challenge (as

@@ -316,20 +316,22 @@ impl Client {
             {
                 let response = BASE64.encode(plain(user, &password));
                 self.send(&format!("AUTH PLAIN {response}")).await?;
-                self.reply().await?
-            }
-            Secret::Password(password) => {
-                self.send("AUTH LOGIN").await?;
-                let mut reply = self.reply().await?;
-                for answer in [user, password.as_str()] {
-                    if reply.code != 334 {
-                        break;
+                let refused = self.reply().await?;
+                // As for IMAP: a server can refuse PLAIN and take the same password with
+                // LOGIN. When LOGIN fails too, the refusal of PLAIN stands.
+                if refused.code == 535
+                    && !smtp_auth_off(&refused.text)
+                    && self.auth_mechanism("LOGIN")
+                {
+                    match self.login(user, &password).await {
+                        Ok(reply) if reply.code == 235 => reply,
+                        _ => refused,
                     }
-                    self.send(&BASE64.encode(answer)).await?;
-                    reply = self.reply().await?;
+                } else {
+                    refused
                 }
-                reply
             }
+            Secret::Password(password) => self.login(user, &password).await?,
         };
         match step.code {
             235 => Ok(()),
@@ -343,6 +345,19 @@ impl Client {
             })),
             _ => Err(failure("AUTH", &step)),
         }
+    }
+
+    async fn login(&mut self, user: &str, password: &str) -> Result<Reply> {
+        self.send("AUTH LOGIN").await?;
+        let mut reply = self.reply().await?;
+        for answer in [user, password] {
+            if reply.code != 334 {
+                break;
+            }
+            self.send(&BASE64.encode(answer)).await?;
+            reply = self.reply().await?;
+        }
+        Ok(reply)
     }
 
     /// Sends a command and expects the reply code. The command text is in errors, so it must

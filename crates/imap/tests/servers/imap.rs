@@ -841,6 +841,48 @@ async fn login_is_used_without_sasl_plain() {
     assert_eq!(world.imap.lock().logged("LOGIN").len(), 1);
 }
 
+/// A server that offers PLAIN, refuses it and takes the same password with LOGIN.
+#[tokio::test]
+async fn a_refused_plain_is_tried_with_login_and_later_connections_start_with_it() {
+    let world = World::new(PLAIN).await;
+    let refusal = "NO [AUTHENTICATIONFAILED] authentication failed";
+    world.imap.lock().fail_next("AUTHENTICATE", refusal);
+    let source = world.source();
+    assert!(source.folders().await.is_ok());
+    world.imap.lock().fail_next("LIST", "* BYE closing");
+    assert!(source.folders().await.is_err());
+    assert!(source.folders().await.is_ok());
+    let imap = world.imap.lock();
+    assert_eq!(imap.logged("AUTHENTICATE").len(), 1, "{:?}", imap.log);
+    assert_eq!(imap.logged("LOGIN").len(), 2, "{:?}", imap.log);
+}
+
+#[tokio::test]
+async fn a_refused_plain_stays_refused_when_login_cannot_help() {
+    let refusal = "NO [AUTHENTICATIONFAILED] authentication failed";
+    // LOGIN is refused, the server hangs up, LOGIN is off.
+    for (login, disabled) in [
+        ("NO [AUTHENTICATIONFAILED] no", false),
+        ("* BYE too many tries", false),
+        ("", true),
+    ] {
+        let world = World::new(PLAIN).await;
+        {
+            let mut imap = world.imap.lock();
+            imap.fail_next("AUTHENTICATE", refusal);
+            if disabled {
+                imap.auth.push("LOGINDISABLED".into());
+            } else {
+                imap.fail_next("LOGIN", login);
+            }
+        }
+        let result = world.source().folders().await;
+        assert!(matches!(result, Err(Error::Auth(_))), "{result:?}");
+        let tries = world.imap.lock().logged("LOGIN").len();
+        assert_eq!(tries, usize::from(!disabled));
+    }
+}
+
 #[tokio::test]
 async fn starttls_upgrades_before_sign_in() {
     let tls = localhost();
