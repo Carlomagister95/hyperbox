@@ -59,6 +59,7 @@ pub mod themes;
 pub mod thread_list_model;
 pub mod thread_reader;
 pub mod tray;
+pub mod traduzione;
 #[cfg(feature = "updater")]
 pub mod updater;
 pub mod updates;

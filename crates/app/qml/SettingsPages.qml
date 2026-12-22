@@ -477,6 +477,29 @@ Item {
         readonly property string kind: flow.kind
         readonly property bool settling: flow.status === "checking" || flow.status === "restarting"
 
+        // Fork di casa (CASA.md): la lingua dell'interfaccia, letta all'avvio (traduzione.rs).
+        SettingGroup {
+            title: qsTr("Language")
+            SettingCard {
+                SettingRow {
+                    title: qsTr("Interface language")
+                    description: qsTr("Hyperbox uses the new language after a restart.")
+                    Select {
+                        objectName: "casaLingua"
+                        Layout.preferredWidth: Theme.px(240)
+                        label: qsTr("Interface language")
+                        hideLabel: true
+                        options: [
+                            { value: "sistema", label: qsTr("System") },
+                            { value: "en", label: "English" },
+                            { value: "it", label: "Italiano" }
+                        ]
+                        value: casaPrefs.lingua
+                        onActivated: v => casaPrefs.lingua = v
+                    }
+                }
+            }
+        }
         SettingGroup {
             visible: root.system.defaultMail !== "unsupported"
             title: qsTr("Email links")
@@ -1565,6 +1588,13 @@ Item {
         category: "compose"
         property bool plainText: false
         property int undoSend: 5
+    }
+
+    Settings {
+        id: casaPrefs
+        location: AppInfo.settingsFile
+        category: "casa"
+        property string lingua: "sistema"
     }
 
     Settings {

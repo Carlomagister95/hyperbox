@@ -230,6 +230,7 @@ fn main() {
                 "src/tray.rs",
                 "src/wheel.rs",
                 "src/qml_dev.rs",
+                "src/traduzione.rs",
             ])
             .cpp_file("cpp/instance.cpp")
             .cpp_file("cpp/quit.cpp")
@@ -239,6 +240,7 @@ fn main() {
             .cpp_file("cpp/qml_dev.cpp")
             .cpp_file("cpp/clipboard_file.cpp")
             .cpp_file("cpp/attachment_cache.cpp")
+            .cpp_file("cpp/traduzione.cpp")
             .cc_builder(|cc| {
                 // Avoid a temporary assembly file for each generated QML source.
                 cc.flag_if_supported("-pipe");

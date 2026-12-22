@@ -10,6 +10,14 @@ Modifiche (dicembre 2026, Carlomagister95):
   Oggetto, con la riga orizzontale) al posto di "On … wrote:" e "Forwarded message":
   `crates/app/src/compose/outlook.rs` e i punti che lo usano in `crates/app/src/compose.rs`.
   Le prove del progetto originale vedono ancora il formato originale (`outlook::ATTIVO`).
+- Interfaccia in italiano, a scelta in Impostazioni › Generali › Lingua (Sistema, English,
+  Italiano; vale dal riavvio). Le traduzioni sono in `crates/app/i18n/hyperbox_it.ts`;
+  `hyperbox_it.qm` si rifà con `lrelease` ed entra nel programma con `crates/app/src/traduzione.rs`
+  e `crates/app/cpp/traduzione.cpp`. Il QML del progetto originale non cambia: usa già `qsTr()`.
+  Dopo un aggiornamento dall'originale: `lupdate` sulle cartelle `qml` aggiunge i testi nuovi
+  (da tradurre) e tiene quelli vecchi. `lupdate` 6.8 non legge `Format.qml`, `ThreadFold.qml` e
+  `BookingList.qml` (usano `long` e `short` come nomi): i loro testi si estraggono da copie con
+  quei nomi cambiati.
 - Gli aggiornamenti arrivano da questa copia (`crates/app/src/updater.rs`).
 - La release compila solo Linux e Windows; Mac, Discord, AUR, Homebrew, Scoop e winget sono spenti
   (`.github/workflows/release.yml`). `casa-test.yml` prova `outlook.rs`.
