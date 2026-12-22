@@ -2620,7 +2620,7 @@
     <message>
         <location filename="../qml/AgentAccessTable.qml" line="40" />
         <source>Delete</source>
-        <translation>Elimina</translation>
+        <translation>Eliminare</translation>
     </message>
     <message>
         <location filename="../qml/AgentAccessTable.qml" line="41" />
@@ -9942,7 +9942,7 @@
     <message>
         <location filename="../qml/EventDetailsCard.qml" line="314" />
         <source>Send</source>
-        <translation>Inviare</translation>
+        <translation>Invia</translation>
     </message>
     <message>
         <location filename="../qml/EventDetailsCard.qml" line="314" />
@@ -11438,7 +11438,7 @@
     <message>
         <location filename="../qml/KeyboardWords.qml" line="93" />
         <source>Send</source>
-        <translation>Inviare</translation>
+        <translation>Invia</translation>
     </message>
     <message>
         <location filename="../qml/KeyboardWords.qml" line="94" />
@@ -14854,7 +14854,7 @@
     <message>
         <location filename="../../ui/qml/mail/SendButton.qml" line="233" />
         <source>Send</source>
-        <translation>Inviare</translation>
+        <translation>Invia</translation>
     </message>
     <message>
         <location filename="../../ui/qml/mail/SendButton.qml" line="239" />
@@ -14944,7 +14944,7 @@
     <message>
         <location filename="../../ui/qml/mail/SendStatus.qml" line="32" />
         <source>Sent</source>
-        <translation>Inviata</translation>
+        <translation>Inviato</translation>
     </message>
 </context>
 <context>
@@ -16647,7 +16647,7 @@
     <message>
         <location filename="../../ui/qml/overlays/ShortcutSheet.qml" line="34" />
         <source>Send</source>
-        <translation>Inviare</translation>
+        <translation>Invia</translation>
     </message>
     <message>
         <location filename="../../ui/qml/overlays/ShortcutSheet.qml" line="35" />
