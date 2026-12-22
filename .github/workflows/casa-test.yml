@@ -1,0 +1,19 @@
+# Versione modificata (CASA.md): prova le parti nuove, che non dipendono da Qt, senza compilare l'app.
+name: casa-test
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  outlook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Intestazione Outlook (compose/outlook.rs)
+        run: |
+          rustc --version
+          rustc --edition 2024 --test crates/app/src/compose/outlook.rs -o "$RUNNER_TEMP/outlook"
+          "$RUNNER_TEMP/outlook"

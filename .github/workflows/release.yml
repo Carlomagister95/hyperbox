@@ -261,6 +261,8 @@ jobs:
   # GitHub Mac, and its target folder, Qt and tools stay between runs.
   build-macos:
     needs: prepare
+    # Versione modificata (CASA.md): niente Mac nella copia, mancano i certificati Apple.
+    if: github.repository == 'daedlock/hyperbox'
     strategy:
       fail-fast: false
       matrix:
@@ -659,7 +661,7 @@ jobs:
   # Linux, macOS and Windows must build: a release is public only with the files of every platform.
   publish:
     needs: [prepare, build, build-macos, build-windows]
-    if: ${{ !inputs.dry_run && !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && needs.build-macos.result == 'success' && needs.build-windows.result == 'success' }}
+    if: ${{ !inputs.dry_run && !cancelled() && needs.prepare.result == 'success' && needs.build.result == 'success' && (needs.build-macos.result == 'success' || needs.build-macos.result == 'skipped') && needs.build-windows.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -695,7 +697,7 @@ jobs:
   # It runs after publish, so the post links a public release; a failed post fails only this job.
   discord:
     needs: [prepare, publish]
-    if: ${{ !inputs.dry_run }}
+    if: ${{ github.repository == 'daedlock/hyperbox' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -723,7 +725,7 @@ jobs:
   aur:
     needs: [prepare, build, publish]
     # In a dry run, publish is skipped and this job stops before its push.
-    if: ${{ !cancelled() && needs.build.result == 'success' && (inputs.dry_run || needs.publish.result == 'success') }}
+    if: ${{ github.repository == 'daedlock/hyperbox' && !cancelled() && needs.build.result == 'success' && (inputs.dry_run || needs.publish.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     container: archlinux:latest
@@ -774,7 +776,7 @@ jobs:
   # deploy key of each repo (a secret of the "release" environment).
   manifests:
     needs: [prepare, publish]
-    if: ${{ !inputs.dry_run && !cancelled() && needs.publish.result == 'success' }}
+    if: ${{ github.repository == 'daedlock/hyperbox' && !inputs.dry_run && !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -817,7 +819,7 @@ jobs:
   # moderator, the job warns and passes.
   winget:
     needs: [prepare, publish]
-    if: ${{ !inputs.dry_run && !cancelled() && needs.publish.result == 'success' }}
+    if: ${{ github.repository == 'daedlock/hyperbox' && !inputs.dry_run && !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

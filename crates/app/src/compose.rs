@@ -19,6 +19,7 @@
 pub mod checks;
 mod contacts;
 mod html_quote;
+mod outlook;
 pub(crate) mod rich;
 pub mod sender;
 pub mod snippets;
@@ -414,7 +415,13 @@ impl Request {
                 let from = mailbox(&meta.from);
                 let quote = original_text(body).filter(|t| !t.trim().is_empty());
                 if let Some(quote) = &quote {
-                    text = format!("{text}\n\nOn {date}, {from} wrote:\n{}", quoted(quote));
+                    text = if outlook::ATTIVO {
+                        let header = outlook::testo(&intestazione(meta, offset)).join("\n");
+                        let original = quote.replace("\r\n", "\n");
+                        format!("{text}\n\n{header}\n\n{}", original.trim_end())
+                    } else {
+                        format!("{text}\n\nOn {date}, {from} wrote:\n{}", quoted(quote))
+                    };
                 }
                 // The quote comes after the person's text, never around it: the original's
                 // styles stay inside the quote.
@@ -422,12 +429,17 @@ impl Request {
                     .and_then(html_quote::body_content)
                     .or_else(|| quote.map(|q| Rich::from_text(&q).mail_html()));
                 if let (Some((typed, gap)), Some(cited)) = (&typed_html, cited) {
-                    html = Some(format!(
-                        "{typed}{gap}<div dir=\"auto\">On {}, {} wrote:</div>\
-                         <blockquote type=\"cite\" style=\"{QUOTE_STYLE}\">{cited}</blockquote>",
-                        escape(&date),
-                        escape(&from)
-                    ));
+                    html = Some(if outlook::ATTIVO {
+                        let header = outlook::html(&intestazione(meta, offset), escape);
+                        format!("{typed}{gap}{header}<div>{cited}</div>")
+                    } else {
+                        format!(
+                            "{typed}{gap}<div dir=\"auto\">On {}, {} wrote:</div>\
+                             <blockquote type=\"cite\" style=\"{QUOTE_STYLE}\">{cited}</blockquote>",
+                            escape(&date),
+                            escape(&from)
+                        )
+                    });
                 }
             }
             (Kind::Forward, Some((meta, body))) => {
@@ -442,10 +454,15 @@ impl Request {
                         .unwrap_or_else(|| {
                             Rich::from_text(&original_text(body).unwrap_or_default()).mail_html()
                         });
-                    html = Some(format!(
-                        "{typed}{gap}<div dir=\"auto\">{}</div><br><div>{original}</div>",
-                        header.join("<br>")
-                    ));
+                    html = Some(if outlook::ATTIVO {
+                        let header = outlook::html(&intestazione(meta, offset), escape);
+                        format!("{typed}{gap}{header}<div>{original}</div>")
+                    } else {
+                        format!(
+                            "{typed}{gap}<div dir=\"auto\">{}</div><br><div>{original}</div>",
+                            header.join("<br>")
+                        )
+                    });
                 }
             }
             _ => {}
@@ -570,6 +587,7 @@ pub(crate) fn quote(
         .unwrap_or_else(|| Rich::from_text(&original_text(body).unwrap_or_default()));
     Some(match kind {
         Kind::Forward => Rich::quoted(&forward_header(meta, offset), original, false),
+        _ if outlook::ATTIVO => Rich::quoted(&forward_header(meta, offset), original, false),
         _ => Rich::quoted(&[attribution(meta, offset)], original, true),
     })
 }
@@ -580,11 +598,12 @@ pub(crate) fn quote(
 pub(crate) fn selection_quote(meta: &MessageMeta, selected: &str, offset: i32) -> Option<Rich> {
     let text = selected.trim_matches(|c: char| c.is_whitespace());
     (!text.is_empty()).then(|| {
-        Rich::quoted(
-            &[attribution(meta, offset)],
-            Rich::from_text(&text.replace('\u{a0}', " ")),
-            true,
-        )
+        let selected = Rich::from_text(&text.replace('\u{a0}', " "));
+        if outlook::ATTIVO {
+            Rich::quoted(&forward_header(meta, offset), selected, false)
+        } else {
+            Rich::quoted(&[attribution(meta, offset)], selected, true)
+        }
     })
 }
 
@@ -733,8 +752,24 @@ fn quoted(text: &str) -> String {
         .join("\n")
 }
 
-/// The forward header: a rule, then From, Date, Subject, To and Cc.
+/// Versione modificata: l'intestazione di Outlook del messaggio originale (compose/outlook.rs).
+fn intestazione(meta: &MessageMeta, offset: i32) -> Vec<(&'static str, String)> {
+    let list = |a: &[Address]| a.iter().map(mailbox).collect::<Vec<_>>();
+    outlook::righe(
+        &mailbox(&meta.from),
+        &outlook::data(meta.date, offset),
+        &list(&meta.to),
+        &list(&meta.cc),
+        &meta.subject,
+    )
+}
+
+/// The forward header: a rule, then From, Date, Subject, To and Cc. Versione modificata: in
+/// italiano come in Outlook (Da, Inviato, A, Cc, Oggetto), anche sopra le risposte.
 fn forward_header(meta: &MessageMeta, offset: i32) -> Vec<String> {
+    if outlook::ATTIVO {
+        return outlook::testo(&intestazione(meta, offset));
+    }
     let list = |a: &[Address]| a.iter().map(mailbox).collect::<Vec<_>>().join(", ");
     let mut out = vec![
         "---------- Forwarded message ----------".to_string(),
