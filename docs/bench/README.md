@@ -9,11 +9,12 @@ the new baseline replaces the table here, in the same PR, with its date and buil
 `tools/bench.py` and `tools/soak.py` load the mail shell alone (`bench.qml` makes an AppShell). What
 Main adds around it (the rail, the calendar page, Settings) was in no number here until this date.
 `tools/mem/window.py` measures the release app with the demo mail, in a headless Weston on the GPU
-(NVIDIA GeForce RTX 4090 Laptop GPU), a minute after start, and fails above its limit (370 MB):
+(NVIDIA GeForce RTX 4090 Laptop GPU), a minute after start, and fails above its limit (327 MB):
 
 | The window at start, PSS in MB | Total | Anonymous |
 | --- | ---: | ---: |
-| The calendar page made 1.5 s after the mail (shipped) | 345 | 238 |
+| The calendar page made 1.5 s after the mail, before the lighter kit parts | 345 | 238 |
+| The same with the lighter kit parts (shipped, 2026-12-22) | 302 | 186 |
 | The calendar page made at the first visit (tried, not kept) | 247 | 143 |
 
 - **The hidden calendar page is 95 MB.** Made after the mail for a first visit that shows at once, it
@@ -22,8 +23,12 @@ Main adds around it (the rail, the calendar page, Settings) was in no number her
   way to both is a lighter page: the month grid has about 190 items per day. `crates/app/tests/capture/ItemTree.qml` prints the items of each part of the
   window; `tools/qml_objects.py --by file` counts the QML objects that each file declares (at start:
   86,000 or more with the calendar page, 34,900 without).
+- **Lighter kit parts: 43 MB less at start** (84,353 to 53,071 QML objects). A Button, an Icon, the
+  focus rings and the month's "+N more" make their hidden parts (icons, spinner, tooltip, shapes,
+  rings) only when they show. What is left to take: the mini month (3,500 objects) and a font
+  metrics object in each Label (about 1,500).
 - **Settings holds about 100 MB after its first open** (not fixed yet). It makes every section at
-  once (46,900 QML objects) and is kept when it closes: in the capture tool, 271 MB at start, 371 MB
+  once (46,900 QML objects, 42,400 with the lighter kit parts) and is kept when it closes: in the capture tool, 271 MB at start, 371 MB
   with Settings open, 374 MB after it closed. The fix is to make a section at its first visit.
 - **A first run holds about 50 MB more.** The GPU driver compiles every shader and keeps its cache by
   the program's path, so the first run of a build in a new worktree is cold: the soak's start was
