@@ -53,11 +53,6 @@ impl CalDav {
     }
 }
 
-#[cfg(test)]
-fn calendar(home: &Url, response: &Element) -> Option<Calendar> {
-    calendar_with_reports(home, response).map(|(cal, _)| cal)
-}
-
 fn calendar_with_reports(home: &Url, response: &Element) -> Option<(Calendar, Option<bool>)> {
     let url = dav::same_origin(home, dav::href(response)?).ok()?;
     dav::prop(response, Ns::Dav, "resourcetype")?.child(Ns::CalDav, "calendar")?;
@@ -149,13 +144,13 @@ mod tests {
         let home = Url::parse("https://dav.example.com/cal/").unwrap();
         let whole = parse(LISTING.as_bytes()).unwrap();
         let found: Vec<_> = dav::responses(&whole)
-            .filter_map(|r| calendar(&home, r))
+            .filter_map(|r| calendar_with_reports(&home, r).map(|(c, _)| c))
             .collect();
         assert_eq!(found.len(), 1);
         for body in broken(LISTING, 20_000) {
             if let Ok(root) = parse(&body) {
                 let _: Vec<_> = dav::responses(&root)
-                    .filter_map(|r| calendar(&home, r))
+                    .filter_map(|r| calendar_with_reports(&home, r).map(|(c, _)| c))
                     .collect();
             }
         }
@@ -195,7 +190,7 @@ mod tests {
         let root = parse(body).ok()?;
         Some(
             dav::responses(&root)
-                .filter_map(|r| calendar(&home, r))
+                .filter_map(|r| calendar_with_reports(&home, r).map(|(c, _)| c))
                 .collect(),
         )
     }
