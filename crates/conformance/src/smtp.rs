@@ -48,6 +48,8 @@ pub struct Server {
     pub eight_bit: bool,
     /// Every AUTH gets 535, as for a wrong password.
     pub refuse_sign_in: bool,
+    /// AUTH PLAIN gets 535, whatever the password; LOGIN works.
+    pub refuse_plain: bool,
     /// Every AUTH gets this reply instead, such as Microsoft's `535 5.7.139` when the tenant
     /// turned SMTP AUTH off.
     pub sign_in_reply: Option<String>,
@@ -153,7 +155,10 @@ where
         } else if let Some(rest) = upper.strip_prefix("AUTH ") {
             let words: Vec<&str> = line[5..].split(' ').collect();
             let ok = match rest.split(' ').next().unwrap_or_default() {
-                "PLAIN" => decode(words.get(1)) == format!("\0{USER}\0{PASSWORD}"),
+                "PLAIN" => {
+                    !server.lock().unwrap().refuse_plain
+                        && decode(words.get(1)) == format!("\0{USER}\0{PASSWORD}")
+                }
                 "XOAUTH2" => {
                     let ok = decode(words.get(1))
                         == format!("user={USER}\x01auth=Bearer {TOKEN}\x01\x01");
