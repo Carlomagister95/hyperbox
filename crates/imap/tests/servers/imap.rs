@@ -857,6 +857,35 @@ async fn a_refused_plain_is_tried_with_login_and_later_connections_start_with_it
     assert_eq!(imap.logged("LOGIN").len(), 2, "{:?}", imap.log);
 }
 
+/// As GMX and Dovecot do: SASL LOGIN is offered, so it is used, never the LOGIN command.
+#[tokio::test]
+async fn a_refused_plain_is_tried_with_sasl_login_when_offered() {
+    for refusal in ["NO [AUTHENTICATIONFAILED] no", "BAD not here"] {
+        let world = World::new(PLAIN).await;
+        {
+            let mut imap = world.imap.lock();
+            imap.auth
+                .extend(["AUTH=LOGIN".into(), "LOGINDISABLED".into()]);
+            imap.fail_next("AUTHENTICATE", refusal);
+        }
+        let result = world.source().folders().await;
+        assert!(result.is_ok(), "{refusal}: {result:?}");
+        let imap = world.imap.lock();
+        assert_eq!(imap.logged("AUTHENTICATE").len(), 2, "{:?}", imap.log);
+        assert!(imap.logged("LOGIN").is_empty(), "{:?}", imap.log);
+    }
+}
+
+#[tokio::test]
+async fn a_busy_server_gets_no_second_sign_in() {
+    let world = World::new(PLAIN).await;
+    let busy = "NO [UNAVAILABLE] too many connections";
+    world.imap.lock().fail_next("AUTHENTICATE", busy);
+    let result = world.source().folders().await;
+    assert!(matches!(result, Err(Error::Server { .. })), "{result:?}");
+    assert!(world.imap.lock().logged("LOGIN").is_empty());
+}
+
 #[tokio::test]
 async fn a_refused_plain_stays_refused_when_login_cannot_help() {
     let refusal = "NO [AUTHENTICATIONFAILED] authentication failed";
